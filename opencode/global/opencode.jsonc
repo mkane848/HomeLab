@@ -134,6 +134,14 @@
           "cost": { "input": 0, "output": 0, "cache": { "read": 0, "write": 0 } },
           "limit": { "context": 65536, "output": 8192 }
         },
+        // Candidate (2026-12-11): Qwen3.6's successor; needs the llama.cpp v1.1.1 pin, not probed yet. Same context
+        // and output limit as qwen3.6 (the preset carries the same 8192 thinking budget), so a pair differs only by the weights.
+        "qwen4-35b-a3b": {
+          "name": "Qwen4 35B-A3B (Server, candidate, llama.cpp)",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "cost": { "input": 0, "output": 0, "cache": { "read": 0, "write": 0 } },
+          "limit": { "context": 65536, "output": 16384 }
+        },
         "qwen3.6:35b-a3b-coding": {
           "name": "Qwen3.6 35B-A3B Coding (Server, main seat, llama.cpp)",
           "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
