@@ -12,7 +12,10 @@
 #   (checked by sha256), and the Ollama volume is no longer mounted.
 # * Pinned by build tag AND digest. ghcr tags every build (server-cuda-bNNNNN) and
 #   the digest is the multi-arch index (linux/amd64, linux/arm64). Chosen
-#   2026-10-12: b11561 was the newest server-cuda build. The image is CUDA 12.8.1
+#   2026-10-12: b11561 was the newest server-cuda build. 2026-12-11: moved to
+#   llama.cpp v1.1.1 (build b12977, the newest release not marked a prerelease; it carries
+#   Qwen4's `qwen4_moe`, merged in b12969). The release tag `server-cuda-v1.1.1` is used because ghcr no
+#   longer tags every build as server-cuda-bNNNNN (b12977 has no such tag). The image is CUDA 12.8.1
 #   (nvidia/cuda:12.8.1-runtime-ubuntu24.04), which driver 580.178.04 runs; do
 #   not use server-cuda13 / the CUDA 13.4 builds on this driver. A different
 #   build is a different era - change it deliberately, re-run the probe.
@@ -33,7 +36,7 @@ name: llamacpp
 
 services:
   llamacpp-server:
-    image: ghcr.io/ggml-org/llama.cpp:server-cuda-b11561@sha256:20c6e722e2fcc5ca9c15401d3fd8e35408aaf8f9c54a12f32920f637c57959bb
+    image: ghcr.io/ggml-org/llama.cpp:server-cuda-v1.1.1@sha256:e401af28fa80f68225d6190cec7e7d4c2743bb14cbfa0ec201a36abf12a4a620
     container_name: llamacpp-server
     restart: unless-stopped
     ports:

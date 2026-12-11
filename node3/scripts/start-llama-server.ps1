@@ -17,7 +17,7 @@
 # here goes through a shell. Logging is llama-server's own --log-file. It is node3's only model engine (Ollama was
 # removed 2026-11-21).
 param(
-    [string]$Build = "b11562",
+    [string]$Build = "b12977",
     [string]$Root = "C:\HomeLab\llama.cpp",
     [string]$Preset = (Join-Path $PSScriptRoot "..\llamacpp\models.ini"),
     [int]$Port = 8090,
