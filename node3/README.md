@@ -13,14 +13,15 @@ restart: [`docs/roadmap.md`](../docs/roadmap.md) → "Ollama removed (2026-11-21
 
 ## Install
 
-The build is pinned: llama.cpp **b11562**, Windows CUDA 12.4. The server runs b11561 in Docker, and that build has no
-Windows release; b11562 is the next commit. Unpack both zips from the
-[b11562 release](https://github.com/ggml-org/llama.cpp/releases/tag/b11562) into `C:\HomeLab\llama.cpp\b11562\`, after
-checking them against the digests GitHub publishes for them:
+The build is pinned: llama.cpp **b12977** (release v1.1.1), Windows CUDA 12.4. The server runs the same commit in Docker
+(`server-cuda-v1.1.1`), so both hosts share one build. The v1.1.1 release itself carries no binaries; they are on the
+[b12977 release](https://github.com/ggml-org/llama.cpp/releases/tag/b12977) (marked a prerelease there). Unpack both
+zips into `C:\HomeLab\llama.cpp\b12977\`, after checking them against the digests GitHub publishes for them
+(read 2026-12-11):
 
 | Asset | sha256 |
 |---|---|
-| `llama-b11562-bin-win-cuda-12.4-x64.zip` | `e06a4659435981acc93d4ef37ae6046b72754af968aa2cd6f476a9fa5c4f765c` |
+| `llama-b12977-bin-win-cuda-12.4-x64.zip` | `0a95aeee1a1289fb88b982f40885d9a404a5d924d127c8f8b75e6242a24a9591` |
 | `cudart-llama-bin-win-cuda-12.4-x64.zip` | `8c79a9b226de4b3cacfd1f83d24f962d0773be79f1e7b75c6af4ded7e32ae1d6` |
 
 Then, from this checkout on node3: `pwsh -File node3\scripts\start-llama-server.ps1`.
@@ -59,7 +60,7 @@ then `pwsh -File node3\scripts\start-llama-server.ps1 -Lan`. `profiles/dev-node3
 
 ## Measured (2026-10-31, `qwen3:8b`)
 
-| Check | llama.cpp b11562 | Ollama 0.40.4 (same host, same weights) |
+| Check | llama.cpp b11562 (measured 2026-10-31) | Ollama 0.40.4 (same host, same weights) |
 |---|---|---|
 | tool-call probe (`tests/test-toolcalls.ps1 -Engine llamacpp`) | PASS, 15.4 s | PASS (2026-09-20, on 0.34.x) |
 | over-long request (`tests/probe-overflow.ps1`, ~42,600 tokens at 32,768) | **EXPLICIT-ERROR**: HTTP 400, which OpenCode classifies as a context overflow | SILENT-TRUNCATION: evaluated 16,386 tokens (38%), no error (2026-10-14) |
