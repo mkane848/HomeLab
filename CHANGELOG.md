@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **OpenCode pinned to 2.5.1 (npm `@opencode/cli`, 2026-12-09), from 2.3.2 (2026-12-11).** CI's install, the attempt image's `OPENCODE_VERSION`, `attempt-dryrun.ps1`'s default, and the version gates in `test-read-budget`, `test-agent-shell`, `test-agent-tools` (`AgentToolsCheckedVersionV2`) and `test-agent-opencode-v2`. Run live against a real 2.5.1 on the desktop: those four guards pass. The ripgrep lookup in `binary.ts` was refactored (a bundled rg that release builds may embed), so only the live check vouches for it. The desktop and node3 are still on 2.4.4 and 2.4.2 and read as "not checked" for the ripgrep step until they update.
+- **docs: plan's "In flight" rows updated from a read-only fleet check (2026-12-11).** Ollama's `docker_ollama_data` volume still on the server and its app still on node3; OpenCode live configs still 1.x on the desktop and node3; node3 and the server behind `main`; the server host's NVIDIA driver needs a reboot.
 - **docs: AGENTS.md checked against Factory's AGENTS.md guide again (2026-11-28).**
   - **A "Project layout" section,** the guide's repository map: one line per top-level folder, and the root files. The
     "Where things are" table maps the docs, not the code.
