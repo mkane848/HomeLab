@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **docs: plan's "In flight" rows updated from a read-only fleet check (2026-12-11).** Ollama's `docker_ollama_data` volume still on the server and its app still on node3; OpenCode live configs still 1.x on the desktop and node3; node3 and the server behind `main`; the server host's NVIDIA driver needs a reboot.
 - **docs: AGENTS.md checked against Factory's AGENTS.md guide again (2026-11-28).**
   - **A "Project layout" section,** the guide's repository map: one line per top-level folder, and the root files. The
     "Where things are" table maps the docs, not the code.
