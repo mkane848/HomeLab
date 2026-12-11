@@ -124,7 +124,7 @@ try {
     $tpIrm = [regex]::Matches($tpText, 'Invoke-RestMethod[^\r\n]*')
     Check "every Invoke-RestMethod in test-profiles.ps1 sends headers ($($tpIrm.Count) calls)" @($tpIrm | Where-Object { $_.Value -notmatch '-Headers \(Get-HostHeaders' }).Count 0
 
-    Check "a 401 from a host is a FAIL naming the key, not a SKIP as unreachable" ($tpText -match '(?s)hostHttpStatus -eq 401\)\s*\{\s*Write-Result \$profileName "host \'\$\(\$ref\.Id\)\'" "FAIL"[^\r\n]*no or wrong API key') "True"
+    Has   "a 401 from a host is a FAIL naming the key, not a SKIP as unreachable" $tpText 'hostHttpStatus -eq 401\)\s*\{\s*Write-Result \$profileName "host[^\r\n]*"FAIL"[^\r\n]*no or wrong API key'
 
     Write-Host "-- the adapter as the batch loads it (a module built from its text, no `$PSScriptRoot)"
     $adapterText = [IO.File]::ReadAllText((Join-Path $repo "tests/engines/llamacpp.ps1"))
