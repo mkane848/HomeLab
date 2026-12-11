@@ -46,6 +46,7 @@ $ErrorActionPreference = "Stop"
 $scriptDir  = Split-Path -Parent $MyInvocation.MyCommand.Path
 $repoRoot   = Split-Path -Parent $scriptDir
 $profilesDir = Join-Path $repoRoot "profiles"
+. (Join-Path $scriptDir "engines/llamacpp-auth.ps1")   # Get-LlamacppHeaders: the engines answer 401 without the fleet key
 
 $results = [System.Collections.Generic.List[object]]::new()
 $statusCounts = @{ PASS = 0; FAIL = 0; WARN = 0; SKIP = 0 }
@@ -200,11 +201,25 @@ function Get-ProviderEnvVar {
     return $null
 }
 
+# The fleet key goes only to a host on the home network (loopback, a private address, or a bare name). A hosted
+# provider's URL gets no key from here, so the key never leaves the LAN.
+function Get-HostHeaders {
+    param([string]$BaseUrl)
+    try { $h = ([uri]$BaseUrl).Host } catch { return @{} }
+    if ($h -match '^(localhost$|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)' -or $h -notmatch '\.') { return (Get-LlamacppHeaders) }
+    return @{}
+}
+
+# HTTP status of the last failed host call (0: no answer). A 401 means the engine is up and wants a key, which is a
+# failure to report, not a host to skip as unreachable.
+$script:hostHttpStatus = 0
+
 function Get-InstalledModelIds {
     param([string]$BaseUrl)
 
+    $script:hostHttpStatus = 0
     try {
-        $r = Invoke-RestMethod -Uri "$BaseUrl/models" -TimeoutSec $RequestTimeout -ErrorAction Stop
+        $r = Invoke-RestMethod -Uri "$BaseUrl/models" -Headers (Get-HostHeaders $BaseUrl) -TimeoutSec $RequestTimeout -ErrorAction Stop
         if ($r.PSObject.Properties['data']) {
             # llama-server in router mode may list a seat under a rewritten id
             # (qwen3:8b -> qwen3:8B) and keep the exact tag in `aliases`.
@@ -212,6 +227,7 @@ function Get-InstalledModelIds {
         }
         return @($r.id)
     } catch {
+        $script:hostHttpStatus = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 }
         return $null
     }
 }
@@ -233,7 +249,7 @@ function Get-ServedContext {
     $ctx = $null
     try {
         $uri = "$root/props?model=" + [uri]::EscapeDataString($Tag) + "&autoload=false"
-        $r = Invoke-RestMethod -Uri $uri -Method Get -TimeoutSec $RequestTimeout -ErrorAction Stop
+        $r = Invoke-RestMethod -Uri $uri -Method Get -Headers (Get-HostHeaders $BaseUrl) -TimeoutSec $RequestTimeout -ErrorAction Stop
         $n = if ($r.default_generation_settings -and $r.default_generation_settings.n_ctx) { $r.default_generation_settings.n_ctx } else { $null }
         if ($n) { $ctx = [int]$n }
     } catch {
@@ -264,7 +280,7 @@ function Test-ChatRoundTrip {
 
     $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
     try {
-        $r = Invoke-RestMethod -Uri "$BaseUrl/chat/completions" -Method Post `
+        $r = Invoke-RestMethod -Uri "$BaseUrl/chat/completions" -Method Post -Headers (Get-HostHeaders $BaseUrl) `
             -ContentType "application/json" -Body $body -TimeoutSec $TimeoutSec -ErrorAction Stop
         $stopwatch.Stop()
     } catch {
@@ -420,7 +436,7 @@ function Test-Capability {
         model = $ModelId; messages = @(@{ role = "user"; content = $prompt }); stream = $false; max_tokens = 4096
     } | ConvertTo-Json -Depth 6
     $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    try { $r = Invoke-RestMethod -Uri "$BaseUrl/chat/completions" -Method Post -ContentType "application/json" -Body $body -TimeoutSec $TimeoutSec -ErrorAction Stop; $sw.Stop() }
+    try { $r = Invoke-RestMethod -Uri "$BaseUrl/chat/completions" -Method Post -Headers (Get-HostHeaders $BaseUrl) -ContentType "application/json" -Body $body -TimeoutSec $TimeoutSec -ErrorAction Stop; $sw.Stop() }
     catch { return [pscustomobject]@{ Ok = $false; Detail = "request failed: $($_.Exception.Message)"; Ms = 0 } }
     $choice = @($r.choices)[0]
     $content   = if ($choice.message.content)   { "$($choice.message.content)".Trim() }   else { "" }
@@ -731,7 +747,11 @@ foreach ($profileName in $profileNames) {
 
         $installed = Get-InstalledModelIds -BaseUrl $baseUrl
         if ($null -eq $installed) {
-            Write-Result $profileName "host '$($ref.Id)'" "SKIP" "$baseUrl unreachable (server down? wrong tier?)"
+            if ($script:hostHttpStatus -eq 401) {
+                Write-Result $profileName "host '$($ref.Id)'" "FAIL" "$baseUrl answered 401: no or wrong API key (docs/engine-api-keys.md)"
+            } else {
+                Write-Result $profileName "host '$($ref.Id)'" "SKIP" "$baseUrl unreachable (server down? wrong tier?)"
+            }
             continue
         }
         if (-not (Test-ModelPresent -Installed $installed -ModelId $split.Model)) {
