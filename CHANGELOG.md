@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **Qwen4-35B-A3B added as a candidate seat on the server (2026-12-11; not probed, not loaded).** A `models.ini` section (`qwen4-35b-a3b`, `c` 65536 as qwen3.6, the model card's thinking-mode sampling, `n-cpu-moe 30` as a starting value), a `server-seats.tsv` row and an OpenCode entry. ggml-org's Q4_K_M GGUF, three shards (~33 GB) downloaded to the server's `~/models`, all three sha256 recomputed there and equal to Hugging Face's. It needs llama.cpp b12969 or later, so it waits on the v1.1.1 pin. Only shard 1 is pinned in the seat table, since the checker hashes the file `model =` names.
 - **docs: AGENTS.md checked against Factory's AGENTS.md guide again (2026-11-28).**
   - **A "Project layout" section,** the guide's repository map: one line per top-level folder, and the root files. The
     "Where things are" table maps the docs, not the code.
