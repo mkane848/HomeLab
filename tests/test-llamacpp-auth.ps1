@@ -98,6 +98,34 @@ try {
     $dead = "http://127.0.0.1:$(Get-FreePort)"
     Has   "a host that is down is still 'unreachable'"     (Format-EngineVersion -ProviderId "llamacpp-server" -Root $dead -Version $null) 'props unreachable\)$'
 
+    Write-Host "-- test-profiles.ps1's host checks against the same keyed host"
+    $tp = Join-Path $repo "tests/test-profiles.ps1"
+    $perr = $null
+    $past = [System.Management.Automation.Language.Parser]::ParseFile($tp, [ref]$null, [ref]$perr)
+    $pfns = @($past.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true))
+    foreach ($w in "Get-HostHeaders", "Get-InstalledModelIds") { Invoke-Expression ($pfns | Where-Object { $_.Name -eq $w } | Select-Object -First 1).Extent.Text }
+    $RequestTimeout = 10
+    [IO.File]::WriteAllText($kf, "k-fleet`n"); $env:LLAMACPP_API_KEY_FILE = $kf
+    Check "with the key: the served models are read"       ((Get-InstalledModelIds -BaseUrl $h.Url) -join ",") "qwen3:8B,qwen3:8b"
+    [IO.File]::WriteAllText($kf, "k-wrong`n")
+    Check "a wrong key: no models, and the status is 401, not 'unreachable'" ("{0}|{1}" -f ($null -eq (Get-InstalledModelIds -BaseUrl $h.Url)), $script:hostHttpStatus) "True|401"
+    $env:LLAMACPP_API_KEY_FILE = (Join-Path $tmp "absent")
+    Check "no key at all: the same 401"                    ("{0}|{1}" -f ($null -eq (Get-InstalledModelIds -BaseUrl $h.Url)), $script:hostHttpStatus) "True|401"
+    Check "a host that is down: no models, status 0"       ("{0}|{1}" -f ($null -eq (Get-InstalledModelIds -BaseUrl "http://127.0.0.1:$(Get-FreePort)")), $script:hostHttpStatus) "True|0"
+    [IO.File]::WriteAllText($kf, "k-fleet`n"); $env:LLAMACPP_API_KEY_FILE = $kf
+    Check "the key goes to a LAN host (loopback here)"     ([bool](Get-HostHeaders $h.Url).Authorization) "True"
+    foreach ($lan in "http://192.168.1.198:8090/v1", "http://10.0.0.5:8090/v1", "http://172.16.0.9:8090/v1", "http://node3:8090/v1") {
+        Check "...and to $lan"                              ([bool](Get-HostHeaders $lan).Authorization) "True"
+    }
+    foreach ($pub in "https://opencode.ai/zen/v1", "https://api.example.com/v1", "http://172.32.0.1:8090/v1") {
+        Check "...but never to $pub"                        ((Get-HostHeaders $pub).Count) 0
+    }
+    $tpText = Get-Content -Raw $tp
+    $tpIrm = [regex]::Matches($tpText, 'Invoke-RestMethod[^\r\n]*')
+    Check "every Invoke-RestMethod in test-profiles.ps1 sends headers ($($tpIrm.Count) calls)" @($tpIrm | Where-Object { $_.Value -notmatch '-Headers \(Get-HostHeaders' }).Count 0
+
+    Check "a 401 from a host is a FAIL naming the key, not a SKIP as unreachable" ($tpText -match '(?s)hostHttpStatus -eq 401\)\s*\{\s*Write-Result \$profileName "host \'\$\(\$ref\.Id\)\'" "FAIL"[^\r\n]*no or wrong API key') "True"
+
     Write-Host "-- the adapter as the batch loads it (a module built from its text, no `$PSScriptRoot)"
     $adapterText = [IO.File]::ReadAllText((Join-Path $repo "tests/engines/llamacpp.ps1"))
     $mod = $null
