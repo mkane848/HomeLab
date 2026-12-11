@@ -13,7 +13,13 @@ are `/health` and `/v1/health`) and [arg.cpp](https://github.com/ggml-org/llama.
 (`--api-key-file`: one key per line, `#` lines are comments), on 2026-11-17, at master. In router mode the router
 checks the key and starts its children without one, on loopback
 ([server-models.cpp](https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-models.cpp)). **The pinned
-builds (b11561 on the server, b11562 on node3) are older than that read:** step 6 is what proves them.
+builds (b11561 on the server, b11562 on node3) are older than that read:** step 6 is what proves them. **2026-12-11:
+both hosts are pinned to v1.1.1 (b12977) in the repo.** llama.cpp v1.0.0 added `--allow-unauthenticated-tools` and
+`--media-allow-private-urls` opt-ins and fixed `--cors-origins`, DNS rebinding and CORS-proxy SSRF
+([v1.0.0 notes](https://github.com/ggml-org/llama.cpp/releases/tag/v1.0.0)); v1.1.1 adds background tasks for the
+built-in shell tool. None of our launch lines passes `--tools`, `--tools-runtime` or an MCP flag, and the built-in tools
+are off by default (`--tools`: "default: no tools", read in v1.1.1's `common/arg.cpp`), so none of it is reachable here.
+Keep it that way: never add `--tools` to either host.
 
 **llama-server is the only engine** since Ollama, which had no API key, was removed from the fleet on 2026-11-21. Until
 its uninstall ([roadmap.md](roadmap.md) → "Ollama removed (2026-11-21)") nothing may start it again, and it must never be

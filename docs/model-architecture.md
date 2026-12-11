@@ -34,7 +34,7 @@ decided by the active **profile** — see [profiles.md](profiles.md).
 | Host | Engine | GPU | Seats | Profile |
 |------|--------|-----|-------|---------|
 | Server | llama-server in Docker (`server/docker/docker-compose.llamacpp.yml`), preset `server/llamacpp/models.ini` | RTX 4070 Ti Super 16 GB (+ CPU for `qwen3.6`'s experts and the 3b) | `qwen3.6:35b-a3b-coding` (main seat), `qwen2.5-coder-3b-cpu` (small model), `qwen3:8b`, `gpt-oss:20b`, `north-mini-code`, the household vision seats — `models/server-seats.tsv` | `dev-workflow-server-llamacpp` (default) |
-| node3 | native llama-server (b11562), preset `node3/llamacpp/models.ini`; 127.0.0.1 until its LAN firewall rule | RTX 3080 FE 10 GB | `qwen3:8b`, `qwen3.6:35b-a3b-coding` on demand | `dev-node3` |
+| node3 | native llama-server (b12977), preset `node3/llamacpp/models.ini`; 127.0.0.1 until its LAN firewall rule | RTX 3080 FE 10 GB | `qwen3:8b`, `qwen3.6:35b-a3b-coding` on demand | `dev-node3` |
 | Desktop | none | RX 6800 XT 16 GB, not used for models | — (OpenCode client, harness run host) | — |
 | Cloud | OpenCode Go API (`opencode.ai/zen/go/v1`) | N/A | DeepSeek V4, Qwen3.x, Kimi, GLM and more | `dev-go-only` (parked) |
 

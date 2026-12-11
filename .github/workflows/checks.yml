@@ -146,11 +146,11 @@ jobs:
 
       # test-read-budget.ps1 runs the plugin inside a real `opencode serve` and FAILs on
       # any opencode but the one its hooks were read at (AGENTS.md). OpenCode 2.x is
-      # published as @opencode/cli (opencode-ai stops at 1.19.x); pinned to 2.3.2, the
-      # version the adapter's 2.x branch was measured against (the cutover, 2026-11-24).
-      - name: Install opencode 2.3.2 (pinned)
+      # published as @opencode/cli (opencode-ai stops at 1.19.x); pinned to 2.5.1 (2026-12-11; 2.3.2 from
+      # the cutover, 2026-11-24), the version the adapter's 2.x branch was last re-checked against.
+      - name: Install opencode 2.5.1 (pinned)
         run: |
-          npm install -g @opencode/cli@2.3.2
+          npm install -g @opencode/cli@2.5.1
           opencode --version
 
       # opencode runs rg from PATH, else downloads ripgrep 15.1.0 (2.x: into its bin

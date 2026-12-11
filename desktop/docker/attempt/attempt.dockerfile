@@ -8,8 +8,8 @@
 FROM dev-base:1
 
 # Pinned: a new OpenCode is a new era for the rows, as on the hosts. 2.x is published as @opencode/cli
-# (docs/opencode-2-migration.md); 2.3.2 is the version CI and the run hosts use since the cutover (#265).
-ARG OPENCODE_VERSION=2.3.2
+# (docs/opencode-2-migration.md); 2.5.1 is the version CI uses since 2026-12-11 (2.3.2 from the cutover, #265).
+ARG OPENCODE_VERSION=2.5.1
 # Pinned as CI pins it (14.1.1), and by its sha256 here: OpenCode runs `rg` from PATH, and without one it downloads its
 # own (docs/opencode-2-migration.md, step 3.4). The checksum is the one published beside the release asset.
 ARG RIPGREP_VERSION=14.1.1

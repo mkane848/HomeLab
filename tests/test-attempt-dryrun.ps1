@@ -137,7 +137,7 @@ exit 0
     $r = Invoke-Dry "keep" @("-SkipBindCompare", "-KeepVolume")
     Check "-KeepVolume: the work volume stays" (@($r.Calls | Where-Object { $_[0] -eq "volume" -and $_[1] -eq "rm" }).Count) 0
     $r = Invoke-Dry "build" @("-SkipBindCompare", "-Build")
-    Check "-Build: builds the image with the pinned OpenCode" (@($r.Calls | Where-Object { $_[0] -eq "build" -and $_ -contains "OPENCODE_VERSION=2.3.2" -and ($_ | Where-Object { $_ -match 'attempt\.dockerfile$' }) }).Count) 1
+    Check "-Build: builds the image with the pinned OpenCode" (@($r.Calls | Where-Object { $_[0] -eq "build" -and $_ -contains "OPENCODE_VERSION=2.5.1" -and ($_ | Where-Object { $_ -match 'attempt\.dockerfile$' }) }).Count) 1
     $out = & $psExe -NoProfile -File $script -Docker $stand *>&1 | Out-String
     Check "no -Task: refused with its reason" ([bool]($out -match '-Task is required')) "True"
 } finally {
