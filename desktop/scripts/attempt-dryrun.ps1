@@ -24,7 +24,7 @@ param(
     [string]$TaskManifest = (Join-Path (Split-Path (Split-Path $PSScriptRoot)) "tests\tasks\manifest.json"),
     [string]$Image = "attempt:1",
     [switch]$Build,
-    [string]$OpencodeVersion = "2.3.2",
+    [string]$OpencodeVersion = "2.5.1",
     [string[]]$BuildArgs = @(),
     [string]$Out = "",
     [string]$Memory = "6g",

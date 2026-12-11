@@ -166,39 +166,39 @@ exit /b 0
 "@ | Set-Content -LiteralPath (Join-Path $bin "opencode.cmd") -Encoding ascii
     $env:FX_CALLS = Join-Path $tmp "calls.txt"
     $env:PATH = "$bin;$savedPath"
-    $env:FX_VER = "opencode v2.3.2"
+    $env:FX_VER = "opencode v2.5.1"
     Check "2.x: --standalone models, kept to the provider" ((Get-AgentProviderModels -Provider "opencode-go") -join ",") "opencode-go/alpha,opencode-go/beta"
     Check "...asked as --standalone models (2.x prints help for a provider argument)" (@(Get-Content -LiteralPath $env:FX_CALLS)[-1]) "--standalone models"
     $env:FX_VER = "1.19.5"
     Check "1.x: models <provider>, as before" ((Get-AgentProviderModels -Provider "opencode-go") -join ",") "opencode-go/alpha"
     Check "...asked as models opencode-go" (@(Get-Content -LiteralPath $env:FX_CALLS)[-1]) "models opencode-go"
 
-    Write-Host "-- 7. the 2.x ripgrep check (Test-AgentTools -Version 2.3.2)"
+    Write-Host "-- 7. the 2.x ripgrep check (Test-AgentTools -Version 2.5.1)"
     $errs = $null
     $ttAst = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path $PSScriptRoot "test-tasks.ps1"), [ref]$null, [ref]$errs)
     foreach ($fn in $ttAst.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in @("Run-Native", "Run-NativeTimed", "ConvertTo-WindowsArgument") }, $true)) { Invoke-Expression $fn.Extent.Text }
-    $env:FX_VER = "opencode v2.3.2"
+    $env:FX_VER = "opencode v2.5.1"
     # No rg anywhere on PATH (the CI runner puts one there), and an empty opencode bin folder.
     $noRg = @($savedPath -split ';' | Where-Object { $_ -and -not (Test-Path -LiteralPath (Join-Path $_ "rg.exe")) -and -not (Test-Path -LiteralPath (Join-Path $_ "rg.cmd")) }) -join ';'
     $env:PATH = "$bin;$noRg"
-    $t1 = Test-AgentTools -Version "2.3.2"
+    $t1 = Test-AgentTools -Version "2.5.1"
     Check "no rg on PATH or in opencode's bin: checked, not ok" ("{0}|{1}" -f $t1.checked, $t1.ok) "True|False"
     Check "...and the detail says where it looked" ([bool]($t1.detail -match 'ripgrep not found' -and $t1.detail.Contains($rgBin))) "True"
     # An rg on PATH comes first, as in opencode's lookup: a stand-in that finds the probe.
     $pathRg = Join-Path $tmp "path-rg"; New-Item -ItemType Directory -Path $pathRg -Force | Out-Null
     "@echo off`r`necho probe.txt`r`nexit /b 0" | Set-Content -LiteralPath (Join-Path $pathRg "rg.cmd") -Encoding ascii
     $env:PATH = "$bin;$pathRg;$noRg"
-    $t2 = Test-AgentTools -Version "2.3.2"
+    $t2 = Test-AgentTools -Version "2.5.1"
     Check "rg on PATH that finds the probe: ok, and it names that rg" ("{0}|{1}" -f $t2.ok, [bool]($t2.detail -match [regex]::Escape((Join-Path $pathRg "rg.cmd")))) "True|True"
     "@echo off`r`nexit /b 2" | Set-Content -LiteralPath (Join-Path $pathRg "rg.cmd") -Encoding ascii
-    $t3 = Test-AgentTools -Version "2.3.2"
+    $t3 = Test-AgentTools -Version "2.5.1"
     Check "an rg that fails: not ok, with its exit" ("{0}|{1}" -f $t3.ok, [bool]($t3.detail -match 'exit 2')) "False|True"
     # The real ripgrep in opencode's bin folder (if this machine has one to copy): found there and works.
     $realRg = @((Get-Command rg.exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1 -ExpandProperty Source), (Join-Path $HOME ".cache\opencode\bin\rg.exe")) | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Select-Object -First 1
     if ($realRg) {
         Copy-Item -LiteralPath $realRg -Destination (Join-Path $rgBin "rg.exe")
         $env:PATH = "$bin;$noRg"
-        $t4 = Test-AgentTools -Version "2.3.2"
+        $t4 = Test-AgentTools -Version "2.5.1"
         Check "a real rg.exe in opencode's bin folder: ok, and it names it" ("{0}|{1}" -f $t4.ok, [bool]($t4.detail -match [regex]::Escape((Join-Path $rgBin "rg.exe")))) "True|True"
     } else {
         Write-Host "SKIP a real rg.exe in opencode's bin folder (no ripgrep on this machine to copy)"

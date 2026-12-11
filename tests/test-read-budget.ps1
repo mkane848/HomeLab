@@ -1,4 +1,4 @@
-# protects: opencode/plugins/read-budget.js (1.x) and read-budget/index.js (2.x); fails on any opencode but 1.19.5 or 2.3.2
+# protects: opencode/plugins/read-budget.js (1.x) and read-budget/index.js (2.x); fails on any opencode but 1.19.5 or 2.5.1
 # run-after: The plugin or its core.js, any opencode upgrade, Start/Stop-AgentRunEnv
 # test-read-budget.ps1 - regression guard for the read-budget plugin:
 #   opencode/plugins/read-budget.js        the opencode 1.x plugin ({id, server()})
@@ -9,7 +9,7 @@
 # kane-08 (qwen3.6, 65,536-token window) two whole-file reads of 131 KB and
 # 185 KB overflowed the window, compaction followed, and the same four reads
 # came back 17 to 19 times a run until the 45-minute timeout: 3 of 3 runs, no
-# edit (docs/roadmap.md -> "Large-file fix (2026-10-17)"). 2.3.2's read still
+# edit (docs/roadmap.md -> "Large-file fix (2026-10-17)"). 2.3.2's read (re-checked on 2.5.1, 2026-12-11) still
 # returns up to 2000 lines / 50 KiB. The plugin lowers each read's own `limit`
 # to a share of the model's window, appends a hint to the result, shrinks a
 # file that has used its budget since the last compaction to 100-line reads,
@@ -48,19 +48,19 @@
 #     live on 2.x); the harness's readBudget recording removed, and the loaded
 #     line ignored;
 #   - the installed opencode is a version the hooks were read at
-#     (-PinnedOpencode 1.19.5 for the 1.x entry, -PinnedOpencodeV2 2.3.2 for the
+#     (-PinnedOpencode 1.19.5 for the 1.x entry, -PinnedOpencodeV2 2.5.1 for the
 #     2.x one): a different one FAILS until someone re-reads that version's
 #     hooks and read, re-runs this guard and moves the pin.
 # Exit 1 on any failure.
 #
 # Usage:  .\tests\test-read-budget.ps1 [-PluginPath <1.x js>] [-PluginV2Path <2.x index.js>]
-#             [-ScriptPath <test-tasks.ps1>] [-PinnedOpencode 1.19.5] [-PinnedOpencodeV2 2.3.2]
+#             [-ScriptPath <test-tasks.ps1>] [-PinnedOpencode 1.19.5] [-PinnedOpencodeV2 2.5.1]
 param(
     [string]$PluginPath = (Join-Path (Split-Path -Parent $PSScriptRoot) "opencode\plugins\read-budget.js"),
     [string]$PluginV2Path = (Join-Path (Split-Path -Parent $PSScriptRoot) "opencode\plugins\read-budget\index.js"),
     [string]$ScriptPath = (Join-Path $PSScriptRoot "test-tasks.ps1"),
     [string]$PinnedOpencode = "1.19.5",
-    [string]$PinnedOpencodeV2 = "2.3.2"
+    [string]$PinnedOpencodeV2 = "2.5.1"
 )
 
 $ErrorActionPreference = "Stop"
@@ -118,7 +118,7 @@ function Test-HarnessRecording([string]$AgentsDir, [string]$Label) {
         foreach ($d in @("tests/tasks", "bin", "repo")) { New-Item -ItemType Directory -Path (Join-Path $tmp $d) -Force | Out-Null }
         Copy-Item -LiteralPath $ScriptPath -Destination (Join-Path $tmp "tests/test-tasks.ps1")
         Copy-Item -LiteralPath $AgentsDir -Destination (Join-Path $tmp "tests/agents") -Recurse -Force
-        Copy-Item -LiteralPath (Join-Path $PSScriptRoot "engines") -Destination (Join-Path $tmp "tests") -Recurse -Force
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot "engines") -Destination (Join-Path $tmp "tests") -Recurse -Force
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "checks") -Destination (Join-Path $tmp "tests") -Recurse -Force
         $repo = Join-Path $tmp "repo"
         git -C $repo init -q
