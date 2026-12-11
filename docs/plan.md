@@ -6,7 +6,28 @@ other docs cite) and in `CHANGELOG.md`. Created 2026-11-25 by splitting the road
 shape" item ([audit-2026-11-09.md](audit-2026-11-09.md)).
 
 **Order of work** (owner, 2026-11-11): the audit's small fixes (done), then the pilot on real work on today's setup,
-then containerised runs, which start a new era.
+then containerised runs, which start a new era. **Since 2026-12-11 the current milestone below comes first**, and it
+folds the pilot, the dry run and the planner round into one sequence.
+
+## Current milestone: the fleet as a usable code implementer (set 2026-12-11)
+
+**Done means:** one real task, in the owner's words, delivered by the fleet as a branch, with the owner's verdict recorded.
+Everything below serves that; nothing outside it starts first. Qwen4 is a side comparison, not a gate: qwen3.6 is the
+seat until a paired run says otherwise.
+
+| # | Step | Who | Proof |
+|---|---|---|---|
+| 1 | **Done 2026-12-11:** the llama.cpp v1.1.1 (#280), OpenCode 2.5.1 (#281) and Qwen4 candidate seat (#282) PRs merged, each with CI green on its head | owner | merged |
+| 2 | Bring the hosts to `main`: pull on node3 (187 behind) and the server (20 behind); reboot the server (its host NVIDIA driver is mismatched and a reboot is pending, so be there: it stays off after a power cut until its button is pressed); redeploy the server's llama-server to the v1.1.1 image and run node3's `start-llama-server.ps1` on the b12977 zips ([node3/README.md](../node3/README.md) → "Install") | owner, agent prepares each command | `/props` `build_info` reads `b12977-…` on both; `llamacpp-check.sh --weights-container llamacpp-server --hash` is 0 FAIL |
+| 3 | Update OpenCode on the desktop and node3 to 2.5.1, then re-run `sync-opencode.ps1` on both (their live configs are still 1.x) | owner | `"providers"` and `update: "disable"` in each live `opencode.jsonc`; `test-profiles.ps1 -Reliability` passes on both |
+| 4 | Probe both hosts' seats: `test-toolcalls.ps1` on the server and node3; confirm the engine key took on node3 (the server answers 401 without a key; node3 not checked) and the model-ports firewall rule ([network-topology.md](network-topology.md)) | agent | probe PASS per seat; node3 `/props` 401 without the key |
+| 5 | The container dry run on a real task: `docker-base.ps1`, then `attempt-dryrun.ps1 -Task <id> -Build` (#277); and one planner round with `-CheckManifest` (#275) | owner | both complete; the volume-versus-bind-mount question in [container-runs.md](container-runs.md) settled |
+| 6 | The pilot: one task in the owner's words, through `new-real-task.ps1`, `deliver-attempt.ps1` and `record-verdict.ps1` | owner and agent | a delivered branch and a verdict row. 3 to 5 tasks later, for the Gate's false-positive rate |
+| 7 | The new era's baseline, once: [opencode-2-migration.md](opencode-2-migration.md) step 5.4 and an era marker in `tests/results/NOTES.md` | agent | the marker, written after steps 1 to 3, because llama.cpp, OpenCode and the config all moved |
+| 8 | Qwen4 against qwen3.6, task by task, paired ([methodology.md](methodology.md) → "How to compare two arms"), after #280 rolls out and the first load sets `n-cpu-moe` | agent | a paired sign test per [methodology.md](methodology.md); no reps fixed in advance (compute n for ~80% power) |
+
+**Open question, not a step:** 30 GB of RAM against a ~33 GB Qwen4 is tight. The 64 GB RAM decision stays parked
+([hardware.md](hardware.md)) until step 8 gives a number.
 
 ## In flight
 
