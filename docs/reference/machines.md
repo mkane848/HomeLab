@@ -7,7 +7,7 @@ Roles come from [`machines.tsv`](../../machines.tsv); the table below is generat
 |---|---|---|
 | `server` | `model-host` | Model host only: llama-server is the only engine (primary since 2026-11-01; Ollama removed 2026-11-21). OpenCode runs on the desktop; the server has no OpenCode client. |
 | `desktop` | `opencode-client`, `tool-run-host` | The daily OpenCode client and the harness run host; runs no models since 2026-11-21. |
-| `node3` | `model-host`, `opencode-client`, `tool-run-host` | The harness run host (5950X), since 2026-10-21; its OpenCode config is staged on node3 from its own checkout (C:\HomeLab\repos\HomeLab). llama-server (b11562) since 2026-10-31, its only engine since Ollama was removed 2026-11-21, on 127.0.0.1:8090 until the LAN firewall rule (node3/README.md). |
+| `node3` | `model-host`, `opencode-client`, `tool-run-host` | The harness run host (5950X), since 2026-10-21; its OpenCode config is staged on node3 from its own checkout (C:\HomeLab\repos\HomeLab). llama-server (b12977 since 2026-12-11, b11562 before) since 2026-10-31, its only engine since Ollama was removed 2026-11-21, on 127.0.0.1:8090 until the LAN firewall rule (node3/README.md). |
 <!-- END GENERATED: machines -->
 
 ## Notes per machine

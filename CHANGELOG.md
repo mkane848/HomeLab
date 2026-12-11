@@ -7,6 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **llama.cpp pinned to v1.1.1 (build b12977), server and node3 (2026-12-11; repo side only, not rolled out).** The server's image is `server-cuda-v1.1.1@sha256:e401af28…` (CUDA 12.8.1, as before; ghcr no longer tags every build as `server-cuda-bNNNNN`); node3's `$Build` and zip sha256 are b12977's. Both hosts run one commit, so the move is one era. b12977 carries Qwen4's `qwen4_moe` (merged in b12969). v1.0's security changes and v1.1.1's shell-tool tasks sit behind `--tools`, which no launch line passes (`docs/engine-api-keys.md`). The `gpt-oss` template is byte-identical at b11561 and v1.1.1.
 - **docs: plan's "In flight" rows updated from a read-only fleet check (2026-12-11).** Ollama's `docker_ollama_data` volume still on the server and its app still on node3; OpenCode live configs still 1.x on the desktop and node3; node3 and the server behind `main`; the server host's NVIDIA driver needs a reboot.
 - **docs: AGENTS.md checked against Factory's AGENTS.md guide again (2026-11-28).**
   - **A "Project layout" section,** the guide's repository map: one line per top-level folder, and the root files. The

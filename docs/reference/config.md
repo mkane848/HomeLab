@@ -9,7 +9,7 @@ llama.cpp (`llama-server`, router mode) is the only local engine. The desktop ru
 | Host | Engine | What it serves | Weights |
 |---|---|---|---|
 | server | Docker, `server/docker/docker-compose.llamacpp.yml`, port 8090 | the sections of `server/llamacpp/models.ini`, each pinned by a row of `models/server-seats.tsv` | GGUF files in the server's `~/models` (the container's `/models`) |
-| node3 | native `llama-server` (b11562), `node3/llamacpp/models.ini`, 127.0.0.1:8090 until its LAN firewall rule | `qwen3:8b`, and `qwen3.6:35b-a3b-coding` on demand | GGUF files on node3 ([node3/README.md](../../node3/README.md)) |
+| node3 | native `llama-server` (b12977), `node3/llamacpp/models.ini`, 127.0.0.1:8090 until its LAN firewall rule | `qwen3:8b`, and `qwen3.6:35b-a3b-coding` on demand | GGUF files on node3 ([node3/README.md](../../node3/README.md)) |
 
 Three places must agree for each server seat, and `./server/scripts/llamacpp-check.sh` plus `tests/check_config_drift.py` check them:
 
