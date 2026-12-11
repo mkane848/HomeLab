@@ -15,7 +15,7 @@ node3 runs 2.3.2. It moves CI to 2.3.2 and lists only the 2.x `read-budget` dire
 on 1.19.5 would lose its read cap. **Left for the owner:** pull `main` and re-run `sync-opencode.ps1` on the desktop
 and node3, then `tests\test-profiles.ps1 -Reliability` on both (the PR's live checks).
 **OpenCode 2.x is published on npm as `@opencode/cli`**, not `opencode-ai`, which stops at 1.19.x (1.19.6 on
-2026-11-24). `@opencode/cli`'s latest was 2.4.1 that day, so the pin to 2.3.2 is deliberate.
+2026-11-24). `@opencode/cli`'s latest was 2.4.1 that day, so the pin to 2.3.2 is deliberate. **2026-12-11:** the pin moved to 2.5.1 (latest on npm, released 2026-12-09; [official changelog](https://opencode.ai/changelog)). The four version-gated guards pass on a real 2.5.1; the desktop (2.4.4) and node3 (2.4.2) have not moved yet.
 
 **No desktop batch runs until step 3 is done.** Under v2 the adapter's `opencode run --dir` fails, and its config
 reads see the wrong shape.

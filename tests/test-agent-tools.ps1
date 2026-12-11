@@ -216,7 +216,7 @@ function Read-AgentEvents {
     Check "-DryRun (no agent runs) never checks, so broken tools do not stop it" ("{0}|{1}" -f $d.Exit, ($d.Calls -join ",")) "0|"
 
     Write-Host "-- live: the real opencode"
-    # CI installs 2.3.2 since the cutover (2026-11-24); 1.19.5 is still accepted for a host not yet upgraded.
+    # CI installs 2.5.1 (2.3.2 from the cutover, 2026-11-24, to 2026-12-11); 1.19.5 is still accepted for a host not yet upgraded.
     $liveV2 = $realVersion -eq $script:AgentToolsCheckedVersionV2
     Check "installed opencode is $script:AgentToolsCheckedVersionV2 or $script:AgentToolsCheckedVersion (else re-read packages/core/src/ripgrep/binary.ts, then move the pin)" ($liveV2 -or $realVersion -eq $script:AgentToolsCheckedVersion) "True"
     if ($liveV2 -or $realVersion -eq $script:AgentToolsCheckedVersion) {

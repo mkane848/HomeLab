@@ -193,11 +193,11 @@ exit 2
     Check "the variable is gone after the harness"               (Test-Path Env:OPENCODE_CONFIG_CONTENT) "False"
 
     Write-Host "-- live: the real opencode"
-    # CI installs 2.3.2 since the cutover (2026-11-24). 2.x's `debug config` is a list of sources (checked
+    # CI installs 2.5.1 (2.3.2 from the cutover, 2026-11-24, to 2026-12-11). 2.x's `debug config` is a list of sources (checked
     # 2026-11-24: an OPENCODE_CONFIG_CONTENT `shell` arrives as a document source's info.shell), so the config
     # is read through the adapter's Get-AgentConfig, which runs `--standalone debug config` and merges them.
-    if ($realVersion -notin @("1.19.5", "2.3.2")) {
-        Check "installed opencode is 2.3.2 or 1.19.5 (else re-read packages/core/src/shell.ts and config.ts)" $realVersion "2.3.2"
+    if ($realVersion -notin @("1.19.5", "2.5.1")) {
+        Check "installed opencode is 2.5.1 or 1.19.5 (else re-read packages/core/src/shell.ts and config.ts)" $realVersion "2.5.1"
     } else {
         $s = Start-AgentRunEnv -Plugins @()
         try { $cfg = Get-AgentConfig } finally { $null = Stop-AgentRunEnv -State $s }
