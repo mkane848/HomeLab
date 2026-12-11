@@ -49,7 +49,7 @@ Every `tests/test-*.ps1` carries two header comments, `# protects:` and `# run-a
 | `tests/test-profiles-config.ps1` | tests/test-profiles.ps1 reads the live OpenCode config in both key sets: 2.x (providers, settings.baseURL, capabilities.tools) and 1.x (provider, options.baseURL, tool_call), the same answers from each | tests/test-profiles.ps1, opencode/global/opencode.jsonc |
 | `tests/test-profiles.ps1` | Primary harness: live profiles vs intent manifest, host liveness, round-trip, reliability | Any profile or opencode.jsonc |
 | `tests/test-pull-household-backup.ps1` | desktop/scripts/pull-household-backup.ps1 (the desktop's copy of the server's household backups): newest copied, a missing tracker backup is an error, nothing empty or half-copied kept under a backup's name, the newest -Keep kept | desktop/scripts/pull-household-backup.ps1 |
-| `tests/test-read-budget.ps1` | opencode/plugins/read-budget.js (1.x) and read-budget/index.js (2.x); fails on any opencode but 1.19.5 or 2.3.2 | The plugin or its core.js, any opencode upgrade, Start/Stop-AgentRunEnv |
+| `tests/test-read-budget.ps1` | opencode/plugins/read-budget.js (1.x) and read-budget/index.js (2.x); fails on any opencode but 1.19.5 or 2.5.1 | The plugin or its core.js, any opencode upgrade, Start/Stop-AgentRunEnv |
 | `tests/test-repo-roots.ps1` | Per-host repo-root map (tests/repo-roots.tsv, Set-TaskRepoRoots copies) | The map, the function or how either script reads a task's repo |
 | `tests/test-retired-tasks.ps1` | Retired tasks left out of default selection | The manifest's retired objects or task selection |
 | `tests/test-retry-loop.ps1` | run-retries.ps1 dispatcher loop, verdict (selector, truth) and falsifier | run-retries.ps1 |

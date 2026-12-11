@@ -11,7 +11,7 @@
 #
 # What it does:
 #   1. The compose file's invariants, read from the REAL file: its own project, an image
-#      pinned by build tag AND digest and not the CUDA 13 build, restart unless-stopped,
+#      pinned by build or release tag (server-cuda-bNNNNN, server-cuda-vX.Y.Z) AND digest and not the CUDA 13 build, restart unless-stopped,
 #      exactly the five GPU device nodes, a healthcheck that runs nvidia-smi inside the
 #      container, no Ollama volume, and the preset mounted where the command reads it.
 #      Every model path in the preset is a GGUF under /models.
@@ -50,7 +50,7 @@ $lines = @(Get-Content -LiteralPath $compose | Where-Object { $_ -notmatch '^\s*
 $code = $lines -join "`n"
 Check "its own compose project (llamacpp)"                   ([regex]::IsMatch($code, '(?m)^name:\s*llamacpp\s*$')) "True"
 $image = ($lines | Where-Object { $_ -match '^\s*image:' } | Select-Object -First 1)
-Has   "image pinned by build tag AND sha256 digest"           $image 'server-cuda-b\d+@sha256:[0-9a-f]{64}\s*$'
+Has   "image pinned by build or release tag AND sha256 digest" $image 'server-cuda-(b\d+|v\d+\.\d+\.\d+)@sha256:[0-9a-f]{64}\s*$'
 Check "...never :latest, and never the CUDA 13 build (driver 580)" (($image -match 'latest') -or ($image -match 'cuda13')) "False"
 Check "restart is unless-stopped (the primary engine since Phase 3, 2026-11-01)" ([regex]::IsMatch($code, '(?m)^\s*restart:\s*unless-stopped\s*$')) "True"
 $devs = @($lines | Where-Object { $_ -match '^\s*-\s*/dev/nvidia' } | ForEach-Object { ($_ -replace '^\s*-\s*', '').Trim() } | Sort-Object)

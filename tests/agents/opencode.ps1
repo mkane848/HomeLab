@@ -657,7 +657,9 @@ $script:AgentToolsCheckedVersion = "1.19.5"
 # read 2026-11-21): rg on PATH, else <bin>/rg.exe (`opencode debug paths` "bin"),
 # else download ripgrep 15.1.0 (hash-pinned) and unpack it with System32's tar.exe.
 # The 2.x check runs that lookup and a nonce search with the binary it finds.
-$script:AgentToolsCheckedVersionV2 = "2.3.2"
+# Re-checked at v2.5.1 (2026-12-11): binary.ts was refactored (release.ts, a bundled rg that release builds may embed,
+# private-executable.ts); the live checks in tests/test-agent-tools.ps1 pass on a real 2.5.1, which is what proves it.
+$script:AgentToolsCheckedVersionV2 = "2.5.1"
 
 function Test-AgentTools {
     # Do the agent's search tools work on this machine? opencode's grep and glob
