@@ -17,7 +17,7 @@ seat until a paired run says otherwise.
 
 | # | Step | Who | Proof |
 |---|---|---|---|
-| 1 | Merge the three open PRs once CI is green: llama.cpp v1.1.1 (#280), OpenCode 2.5.1 (#281), the Qwen4 candidate seat (#282) | owner | CI green on each head |
+| 1 | **Done 2026-12-11:** the llama.cpp v1.1.1 (#280), OpenCode 2.5.1 (#281) and Qwen4 candidate seat (#282) PRs merged, each with CI green on its head | owner | merged |
 | 2 | Bring the hosts to `main`: pull on node3 (187 behind) and the server (20 behind); reboot the server (its host NVIDIA driver is mismatched and a reboot is pending, so be there: it stays off after a power cut until its button is pressed); redeploy the server's llama-server to the v1.1.1 image and run node3's `start-llama-server.ps1` on the b12977 zips ([node3/README.md](../node3/README.md) → "Install") | owner, agent prepares each command | `/props` `build_info` reads `b12977-…` on both; `llamacpp-check.sh --weights-container llamacpp-server --hash` is 0 FAIL |
 | 3 | Update OpenCode on the desktop and node3 to 2.5.1, then re-run `sync-opencode.ps1` on both (their live configs are still 1.x) | owner | `"providers"` and `update: "disable"` in each live `opencode.jsonc`; `test-profiles.ps1 -Reliability` passes on both |
 | 4 | Probe both hosts' seats: `test-toolcalls.ps1` on the server and node3; confirm the engine key took on node3 (the server answers 401 without a key; node3 not checked) and the model-ports firewall rule ([network-topology.md](network-topology.md)) | agent | probe PASS per seat; node3 `/props` 401 without the key |
