@@ -54,7 +54,7 @@ Notes:
 | `costs/`, `wezterm/` | Price tables for the hosted plans; the WezTerm config for ssh to the server |
 
 At the root: `machines.tsv` (each machine's roles; it generates the table in `docs/reference/machines.md`),
-`CHANGELOG.md`, `CONTRIBUTING.md`, `.github/` (CI and the PR template) and `.claude/hooks/` (the remote sessions'
+`CHANGELOG.md`, `CONTRIBUTING.md`, `SECURITY.md`, `.github/` (CI and the PR template) and `.claude/hooks/` (the remote sessions'
 start-up hook).
 
 ## Verification
