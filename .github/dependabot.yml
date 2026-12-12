@@ -1,0 +1,13 @@
+# Keeps the Actions in .github/workflows up to date: one grouped PR a week.
+# Only Actions: the repo has no npm or pip manifest, and the tools CI installs
+# (OpenCode, ripgrep) are pinned by hand in checks.yml on purpose.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
