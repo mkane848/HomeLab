@@ -241,11 +241,19 @@ class ToolTest(unittest.TestCase):
         out = run(self.t.stock())
         self.assertIn("- Test mangoes: 2", out)
         self.assertNotIn("Test milk", out)
-        self.assertEqual(run(self.t.stock("milk")), "Test milk: 0 in stock.")
+        self.assertEqual(run(self.t.stock("milk")), "Test milk: 0 in stock, kept in Fridge.")
 
     def test_find_products_shows_store_location_and_stock(self):
         out = run(self.t.find_products("bread"))
-        self.assertIn("- Test bread: store any store; kept in Pantry; in stock 0", out)
+        self.assertIn("- Test bread: kept in Pantry; in stock 0; usually bought at any store", out)
+
+    def test_where_it_is_kept_comes_before_and_apart_from_the_store(self):
+        # "Where is the X?" was answered with the store (owner, 2026-12-16): the line leads with where it is kept, and
+        # the store is labelled as where it is bought, never as a bare "store".
+        line = [l for l in run(self.t.find_products("milk")).splitlines() if l.startswith("- Test milk")][0]
+        self.assertTrue(line.startswith("- Test milk: kept in Fridge;"), line)
+        self.assertNotIn(": store ", line)
+        self.assertIn("usually bought at", line)
 
     def test_chores_due_respects_the_window(self):
         out = run(self.t.chores_due(7))
@@ -352,7 +360,7 @@ class ToolTest(unittest.TestCase):
         out = run(self.t.record_purchase("cheeses"))
         self.assertIn("matches 2 products", out)  # asks, as for "cheese"
         self.assertIn("Test mangoes", run(self.t.find_products("mangoess")))  # "es" then "s"
-        self.assertEqual(run(self.t.stock("milks")), "Test milk: 0 in stock.")
+        self.assertEqual(run(self.t.stock("milks")), "Test milk: 0 in stock, kept in Fridge.")
         self.assertIn("no product is called 'caviars'", run(self.t.stock("caviars")))
 
     # --- purchase history and undo

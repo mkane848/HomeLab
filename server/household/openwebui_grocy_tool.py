@@ -1,7 +1,7 @@
 """
 title: Grocy (household tracker)
 author: HomeLab
-version: 0.3.5
+version: 0.3.6
 description: Read and change the household's Grocy: products, stock, purchases and receipts, the shopping list and chores.
 """
 # Phase 2 of docs/household-assistant.md; runbook docs/household/phase2-chat.md.
@@ -265,7 +265,8 @@ class Tools:
 
     async def find_products(self, query: str) -> str:
         """
-        Look up products by name, with their store, where they are kept, and how many are in stock.
+        Look up products by name: where each is kept in the house, how many are in stock, and the store it is usually
+        bought at. "Where is it?" means where it is kept, not the store.
         :param query: all or part of a product name, e.g. "cheese"
         """
         def go():
@@ -273,8 +274,10 @@ class Tools:
             if not prods:
                 return f"No product name contains '{query}'."
             stores, locs, stock = self._names("shopping_locations"), self._names("locations"), self._stock_amounts()
-            lines = [f"- {p['name']}: store {self._store_label(p, stores)}; kept in {locs.get(int(p['location_id']), '?')}; "
-                     f"in stock {self._num(stock.get(int(p['id']), 0))}" for p in sorted(prods, key=lambda p: p["name"])]
+            # Where it is kept comes first and the store is labelled as where it is bought: a model asked "where is
+            # the X?" read "store Costco" as the answer (owner, 2026-12-16).
+            lines = [f"- {p['name']}: kept in {locs.get(int(p['location_id']), '?')}; in stock {self._num(stock.get(int(p['id']), 0))}; "
+                     f"usually bought at {self._store_label(p, stores)}" for p in sorted(prods, key=lambda p: p["name"])]
             return f"{len(prods)} product(s):\n" + "\n".join(lines)
         return self._run(go)
 
@@ -553,14 +556,15 @@ class Tools:
 
     async def stock(self, product: str = "") -> str:
         """
-        Show what is in stock: one product, or everything with a stock amount above zero.
+        Show what is in stock: one product (with where it is kept), or everything with a stock amount above zero.
         :param product: optional product name; empty for everything in stock
         """
         def go():
             amounts = self._stock_amounts()
             if product.strip():
                 p = self._resolve("products", product, "product")
-                return f"{p['name']}: {self._num(amounts.get(int(p['id']), 0))} in stock."
+                kept = self._names("locations").get(int(p["location_id"]), "?") if p.get("location_id") not in (None, "") else "?"
+                return f"{p['name']}: {self._num(amounts.get(int(p['id']), 0))} in stock, kept in {kept}."
             names = self._names("products")
             have = sorted((names.get(pid, f"product {pid}"), a) for pid, a in amounts.items() if a > 0)
             if not have:

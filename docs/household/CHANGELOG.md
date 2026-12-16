@@ -10,6 +10,13 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
+- **fix: "where is it?" gets where it is kept, not the store (2026-12-16).** The owner asked Household where an item is
+  stored and got the store it was bought at. `find_products` printed `store X; kept in Y`, and the model read the
+  store as the answer. **Tool 0.3.6:** each line now leads with `kept in Y`, and the store reads `usually bought at X`;
+  `stock` for one product also says where it is kept. **Prompt:** a "where is X" question is answered with where it
+  is kept, and a store is named only when asked where something was bought. `test_openwebui_grocy_tool.py` 51 (one
+  new), mutation-checked (the old line order goes red). Deploy with `openwebui_push.py` after the merge.
+
 - **feat: the Meals agent (2026-11-19).** The second Homie: a separate "Meals" chat for what to cook and what to buy.
   Runbook: [meals-agent.md](meals-agent.md). Planned with the owner in five approved chunks.
   - **Tool 0.1.0** (`openwebui_meals_tool.py`): what can we make now (Grocy's own stock check), the week's plan,
