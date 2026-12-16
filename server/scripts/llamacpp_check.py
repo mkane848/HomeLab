@@ -8,6 +8,8 @@ Run through llamacpp-check.sh. Standard library only.
                     - its weights are a GGUF file under /models whose sha256 the
                       row's `weights` pins (Ollama, whose blobs four seats loaded
                       until 2026-11-21, is removed; those seats load byte copies);
+                      a split GGUF (`-00001-of-00003.gguf`) pins every file, in
+                      order, comma-separated;
                     - `c` is explicit in the section and equals the row's num_ctx;
                     - one slot (`parallel`/`np` = 1), because `c` is shared across
                       slots and an automatic count would quarter the window;
@@ -24,7 +26,8 @@ Run through llamacpp-check.sh. Standard library only.
                     comment). Default: $LLAMACPP_API_KEY, else $LLAMACPP_API_KEY_FILE,
                     else ~/.config/llamacpp/api-key. Never printed.
   --weights-container NAME | --weights-dir DIR
-                    the weights are really there: each section's GGUF file exists,
+                    the weights are really there: each section's GGUF files (every
+                    one of a split GGUF) exist,
                     is not empty and starts with the GGUF magic. Through
                     `docker exec NAME` (the container's own view of /models), or in a
                     local directory holding the same files. A missing file says how
@@ -193,10 +196,17 @@ def static_checks(ini, seats):
             say("FAIL", tag, "no row in models/server-seats.tsv")
             continue
         path = sec.get("model", "")
-        if GGUF_FILE_RE.search(path) and seat.get("source") in IMPORT_SOURCES and re.fullmatch(r"sha256:[0-9a-f]{64}", seat.get("weights", "")):
+        g = GGUF_FILE_RE.search(path)
+        if g and seat.get("source") in IMPORT_SOURCES and PINS_RE.fullmatch(seat.get("weights", "")):
             # A GGUF file under the /models mount, pinned by the seat table's sha256, which
-            # --weights-container --hash checks against the bytes.
-            say("OK", tag, "weights are a GGUF file pinned by server-seats.tsv (%s...)" % seat["weights"][7:19])
+            # --weights-container --hash checks against the bytes. A split GGUF pins every file.
+            files, pins = shard_names(g.group(1)), pins_of(seat)
+            if len(files) != len(pins):
+                say("FAIL", tag, "%s is one of %d files, but server-seats.tsv pins %d sha256 (pin every file, in order, "
+                    "comma-separated)" % (g.group(1), len(files), len(pins)))
+            else:
+                say("OK", tag, "weights are a GGUF file pinned by server-seats.tsv (%s...%s)" % (
+                    pins[0][:12], "" if len(pins) == 1 else ", all %d files" % len(pins)))
         else:
             say("WARN", tag, "weights are not a /models GGUF pinned by server-seats.tsv (%s): unpinned, so this is a different era" % (path or "no model key"))
         c = None
@@ -245,6 +255,22 @@ def static_checks(ini, seats):
 
 GGUF_MAGIC = b"GGUF"
 GGUF_FILE_RE = re.compile(r"^/models/([\w.-]+\.gguf)$")
+# A seat's `weights`: one sha256, or one per file of a split GGUF, in order, comma-separated.
+PINS_RE = re.compile(r"sha256:[0-9a-f]{64}(,sha256:[0-9a-f]{64})*")
+# A split GGUF names its first file NAME-00001-of-0000N.gguf; llama-server loads the rest from beside it.
+SHARD_RE = re.compile(r"^(.*)-(\d{5})-of-(\d{5})\.gguf$")
+
+
+def pins_of(seat):
+    return [p[7:] for p in seat.get("weights", "").split(",")]
+
+
+def shard_names(name):
+    """Every file a model loads: the one named, or all N files of a split GGUF."""
+    m = SHARD_RE.match(name)
+    if not m:
+        return [name]
+    return ["%s-%05d-of-%s.gguf" % (m.group(1), i, m.group(3)) for i in range(1, int(m.group(3)) + 1)]
 
 
 class LocalBlobs:
@@ -309,37 +335,50 @@ def weights_checks(ini, seats, blobs, rehash=False):
     for tag in [s for s in ini if s not in ("*", "__global__")]:
         path = ini[tag].get("model", "")
         g = GGUF_FILE_RE.search(path)
-        pinned = (seats.get(tag) or {}).get("weights", "")
-        if g and (seats.get(tag) or {}).get("source") in IMPORT_SOURCES and re.fullmatch(r"sha256:[0-9a-f]{64}", pinned):
-            name, want = g.group(1), pinned[7:]   # a GGUF under /models: the seat table pins its bytes
-        else:
+        seat = seats.get(tag) or {}
+        if not (g and seat.get("source") in IMPORT_SOURCES and PINS_RE.fullmatch(seat.get("weights", ""))):
             continue  # static_checks already WARNs that it is unpinned
-        if isinstance(blobs, ContainerBlobs):
-            blobs.paths[name] = ini[tag]["model"]
-        try:
-            st = blobs.stat(name)
-        except Exception as e:  # noqa: BLE001 - docker missing, container down: the same finding
-            say("FAIL", tag, "could not read the weights: %s" % e)
+        files, pins = shard_names(g.group(1)), pins_of(seat)
+        if len(files) != len(pins):
+            continue  # static_checks already FAILs the count
+        total, bad = 0, False
+        for name, want in zip(files, pins):
+            if isinstance(blobs, ContainerBlobs):
+                blobs.paths[name] = "/models/" + name
+            try:
+                st = blobs.stat(name)
+            except Exception as e:  # noqa: BLE001 - docker missing, container down: the same finding
+                say("FAIL", tag, "could not read the weights: %s" % e)
+                bad = True
+                break
+            if st is None:
+                say("FAIL", tag, "weights %s are not there; %s" % (name, how_to_get(tag, seat)))
+                bad = True
+                continue
+            size, magic = st
+            if size == 0 or magic != GGUF_MAGIC:
+                say("FAIL", tag, "%s is not a GGUF file (%d bytes, starts %r): fetch it again" % (name, size, magic))
+                bad = True
+                continue
+            total += size
+            if not rehash:
+                continue
+            try:
+                got = blobs.sha256(name)
+            except Exception as e:  # noqa: BLE001
+                say("FAIL", tag, "could not hash %s: %s" % (name, e))
+                bad = True
+                continue
+            if got != want:
+                say("FAIL", tag, "%s hashes to %s...: the bytes are not the pinned weights (%s...); fetch it again" % (name[:19], got[:12], want[:12]))
+                bad = True
+        if bad:
             continue
-        if st is None:
-            say("FAIL", tag, "weights %s are not there; %s" % (name, how_to_get(tag, seats.get(tag))))
-            continue
-        size, magic = st
-        if size == 0 or magic != GGUF_MAGIC:
-            say("FAIL", tag, "%s is not a GGUF file (%d bytes, starts %r): fetch it again" % (name, size, magic))
-            continue
-        if not rehash:
-            say("OK", tag, "weights present (%.1f GB, GGUF)" % (size / 1e9))
-            continue
-        try:
-            got = blobs.sha256(name)
-        except Exception as e:  # noqa: BLE001
-            say("FAIL", tag, "could not hash the weights: %s" % e)
-            continue
-        if got == want:
-            say("OK", tag, "weights present (%.1f GB) and their sha256 matches the pin" % (size / 1e9))
+        what = "" if len(files) == 1 else ", all %d files" % len(files)
+        if rehash:
+            say("OK", tag, "weights present (%.1f GB%s) and their sha256 matches the pin" % (total / 1e9, what))
         else:
-            say("FAIL", tag, "%s hashes to %s...: the bytes are not the pinned weights (%s...); fetch it again" % (name[:19], got[:12], want[:12]))
+            say("OK", tag, "weights present (%.1f GB, GGUF%s)" % (total / 1e9, what))
 
 
 def live_checks(ini, url, check_auth=False):
