@@ -82,7 +82,11 @@ the record's person and kind (case does not matter).
 3. **The tool and the model in Open WebUI** (once, as admin):
    - **Workspace → Tools → New:** id `health_appointments`, name "Health". Paste the tool file's contents, save.
    - **Workspace → Models → New:** id `health`, name "Health". **Base model: a local llama-server model** (today
-     `qwen3-vl:8b`, the house agent's). Tools: only "Health". Share it with both accounts.
+     `qwen3-vl:A3B`, the house agent's: the three household chats then share one loaded model, where an 8B beside
+     it did not fit in the GPU on 2026-12-16). Tools: only "Health". Under Capabilities, leave **off** the built-in tools, web search, code
+     interpreter, terminal, memory and image generation: with them on, the model can reach tools beyond its own (on
+     2026-12-16 Health called Open WebUI's built-in `search_calendar_events`). Share it with both
+     accounts.
    - From then on, after every `git pull`:
      ```bash
      python3 -I server/household/openwebui_push.py --agent health            # dry run
@@ -111,3 +115,7 @@ the record's person and kind (case does not matter).
 ## Status
 
 - **2026-11-19:** built and tested in the repo (PR #246). Steps 1 to 5 are the owner's, not yet done.
+- **2026-12-16:** steps 1 and 3 done on the server (tool 0.2.0 and the `health` model on `qwen3-vl:A3B`, its Grocy
+  Valves copied from the house tool, built-ins off). Asked what is due to book, it calls `appointments_due`, which
+  answers "no appointments list in Grocy yet". Steps 2 (the appointment list) and 4 (the calendar feeds, the time
+  zone) are the owner's, still to do.
