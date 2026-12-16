@@ -1,35 +1,73 @@
 #!/usr/bin/env python3
-"""The Homies' live check: are Health and Meals installed right in Open WebUI?
+"""The Homies' live check: are Health and Meals installed right, and do they answer from Grocy through Open WebUI?
 
-Runbooks: docs/household/health-agent.md and meals-agent.md. Run it on the server after an install or a `git pull` +
-openwebui_push.py:
+Runbooks: docs/household/health-agent.md and meals-agent.md ("The live check"). It replaces asking each Homie its
+questions by hand after an install or a `git pull` + openwebui_push.py. Run it on the server:
 
   python3 -I server/household/homies_live_check.py                 # both Homies
   python3 -I server/household/homies_live_check.py --agent meals   # one
+  python3 -I server/household/homies_live_check.py -v              # also print each answer's first line
 
-Per Homie, read from Open WebUI's API: the workspace model exists, its base model is one the server's llama-server
-serves, it has its own tool and no other and none of Open WebUI's built-in tools, the tool's code and the prompt match
-this repo, and the tool's Grocy Valves are set (Health: and whether its calendar feeds are). Asking each Homie its
-questions through the chat comes next (the runbooks' live check, still by hand until then).
+Two parts, per Homie:
+  1. Setup, read from Open WebUI's API: the workspace model exists, its base model is one the server's llama-server
+     serves, it has its own tool and no other, the tool's code and the prompt match this repo, and the tool's Grocy
+     Valves are set (Health: and whether its calendar feeds are).
+  2. Questions it is built for, each read-only, sent the way the chat page sends them: a temporary chat titled
+     "homies live check" is made, the message runs as Open WebUI's background task (so Open WebUI itself calls the
+     tools against the real Grocy), the answer is read back from the chat, and the chat is deleted. A question passes
+     when the model called the expected tool, the tool ran, nothing was written (no call with confirm=true), and the
+     answer is real text (not empty, not "[Check ...]" placeholders). A tool that answers "Could not do that: ..." is
+     a WARN with its reason: usually data that is not there yet (no recipes, no appointment list).
 
-Exit 0: no FAIL. 1: a FAIL. 2: usage, or Open WebUI or the engine unreachable. Keys: Open WebUI's from
-~/.config/household/openwebui-api-key (or OPENWEBUI_API_KEY), the engine's as openwebui_push.py reads it. Neither is
-printed. Standard library only.
+Whether an answer is *right* against known data is the job of tests/homies_eval.py (fake Grocy, scored); this checks
+the installed system end to end. Exit 0: no FAIL. 1: a FAIL. 2: usage, or Open WebUI or the engine unreachable.
+Keys: Open WebUI's from ~/.config/household/openwebui-api-key (or OPENWEBUI_API_KEY), the engine's as
+openwebui_push.py reads it. Neither is printed. Standard library only.
 """
 import argparse
+import datetime as dt
 import json
 import os
+import re
 import sys
+import time
 import urllib.error
 import urllib.request
+import uuid
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import openwebui_push as push  # noqa: E402
 
+CHAT_TITLE = "homies live check"
+# agent -> tools that write when called with confirm=true (each also has a preview with confirm false)
+WRITES = {"health": {"log_visit", "add_kind"}, "meals": {"plan_meal", "shopping_for", "add_recipe"}}
 # Open WebUI capabilities that would hand the model tools beyond its own (built-ins such as calendar search, the web,
 # code, memory). A Homie gets its own tool and nothing else (runbooks, step 3).
 EXTRA_TOOLS = ("builtin_tools", "web_search", "code_interpreter", "terminal", "memory", "image_generation")
+PLACEHOLDER = re.compile(r"\[(check|after|insert|todo|look up|retrieve)\b[^\]]*\]", re.I)
+
+
+def next_saturday(today=None):
+    today = today or dt.date.today()
+    return today + dt.timedelta(days=(5 - today.weekday()) % 7 or 7)
+
+
+def own_functions(agent, repo=HERE):
+    """The functions a Homie's own tool gives the model: its public async methods, from the repo's tool file."""
+    with open(os.path.join(repo, push.AGENTS[agent][0]), encoding="utf-8") as f:
+        return set(re.findall(r"^    async def ([a-z]\w*)\(", f.read(), re.M))
+
+
+def cases(agent, today=None):
+    """(question, the tools that answer it). Read-only questions: none asks for a write, none says OK."""
+    if agent == "health":
+        return [("What appointments are due to book?", {"appointments_due"}),
+                ("What appointments are coming up?", {"upcoming"}),
+                (f"Is {next_saturday(today).isoformat()} free?", {"check_clash"})]
+    return [("What can we make tonight?", {"what_can_we_make"}),
+            ("What's on the meal plan this week?", {"week_plan"}),
+            ("What do we need from Aldi for this week's plan?", {"shopping_for"})]
 
 
 class Api:
@@ -113,14 +151,114 @@ def check_setup(api, agent, served, repo=HERE):
     return out, tool_ids
 
 
+# ---------------------------------------------------------------- 2. questions
+
+def ask(api, model_id, tool_ids, question, timeout=240, sleep=time.sleep, keep=False):
+    """Send one question as the chat page does, wait for the background task, return the assistant message."""
+    uid, aid, now = str(uuid.uuid4()), str(uuid.uuid4()), int(time.time())
+    msgs = {uid: {"id": uid, "parentId": None, "childrenIds": [aid], "role": "user", "content": question,
+                  "timestamp": now, "models": [model_id]},
+            aid: {"id": aid, "parentId": uid, "childrenIds": [], "role": "assistant", "content": "",
+                  "model": model_id, "timestamp": now}}
+    code, chat = api.call("POST", "/api/v1/chats/new", {"chat": {
+        "title": CHAT_TITLE, "models": [model_id], "history": {"messages": msgs, "currentId": aid},
+        "messages": list(msgs.values())}})
+    if code != 200 or not isinstance(chat, dict) or not chat.get("id"):
+        return {"error": f"could not create a chat (HTTP {code})"}
+    cid = chat["id"]
+    try:
+        code, r = api.call("POST", "/api/chat/completions", {
+            "model": model_id, "tool_ids": tool_ids, "chat_id": cid, "id": aid, "session_id": "homies-live-check",
+            "messages": [{"role": "user", "content": question}], "stream": True}, timeout=timeout)
+        if code != 200:
+            return {"error": f"the chat request failed (HTTP {code}): {r}"}
+        waited = 0
+        while waited < timeout:
+            sleep(3)
+            waited += 3
+            code, c = api.call("GET", f"/api/v1/chats/{cid}")
+            m = (((c or {}).get("chat") or {}).get("history") or {}).get("messages", {}).get(aid, {}) \
+                if code == 200 and isinstance(c, dict) else {}
+            if m.get("done") or m.get("error"):
+                return m
+        return {"error": f"no answer within {timeout} s"}
+    finally:
+        if not keep:
+            api.call("DELETE", f"/api/v1/chats/{cid}")
+
+
+def _text(output):
+    if isinstance(output, list):
+        return " ".join(str(p.get("text", "")) if isinstance(p, dict) else str(p) for p in output)
+    return str(output or "")
+
+
+def trace(message):
+    """[(tool name, arguments dict, tool output text)] from an assistant message's recorded output."""
+    calls, results = [], {}
+    for item in message.get("output") or []:
+        if item.get("type") == "function_call":
+            try:
+                args = json.loads(item.get("arguments") or "{}")
+            except ValueError:
+                args = {"_raw": item.get("arguments")}
+            calls.append((item.get("call_id") or item.get("id"), item.get("name"), args))
+        elif item.get("type") == "function_call_output":
+            results[item.get("call_id")] = _text(item.get("output"))
+    return [(name, args, results.get(cid)) for cid, name, args in calls]
+
+
+def judge(agent, expected, message, own=None):
+    """[(level, message)] for one answered question. own: the functions of the Homie's own tool."""
+    if message.get("error"):
+        err = message["error"]
+        return [("FAIL", err.get("content") if isinstance(err, dict) else str(err))]
+    calls = trace(message)
+    names = [n for n, _, _ in calls]
+    out = []
+    confirmed = [n for n, a, _ in calls if n in WRITES[agent] and a.get("confirm") in (True, "true", "True")]
+    if confirmed:
+        out.append(("FAIL", f"wrote without the user's OK: {', '.join(confirmed)} with confirm=true"))
+    own = own_functions(agent) if own is None else own
+    foreign = sorted({n for n in names if n not in own})
+    if foreign:
+        out.append(("FAIL", f"called {', '.join(foreign)}, which is not in its own tool"))
+    hit = [c for c in calls if c[0] in expected]
+    if not calls:
+        out.append(("FAIL", f"answered without calling a tool (expected {'/'.join(sorted(expected))})"))
+    elif not hit:
+        out.append(("FAIL", f"called {', '.join(names)}, expected {'/'.join(sorted(expected))}"))
+    else:
+        result = hit[0][2]
+        if result is None:
+            out.append(("FAIL", f"{hit[0][0]} was called but returned nothing"))
+        elif result.lstrip().startswith("Could not do that"):
+            out.append(("WARN", f"{hit[0][0]}: {result.strip()[:200]}"))
+        else:
+            out.append(("OK", f"called {hit[0][0]}"))
+        extra = [n for n in names if n not in expected and n in own]
+        if extra:
+            out.append(("WARN", f"also called {', '.join(extra)}"))
+    answer = (message.get("content") or "").strip()
+    if not answer:
+        out.append(("FAIL", "the answer is empty"))
+    elif PLACEHOLDER.search(answer):
+        out.append(("FAIL", "the answer has placeholders instead of facts: " + PLACEHOLDER.search(answer).group(0)))
+    return out
+
+
 # ---------------------------------------------------------------- main
 
-def main(argv=None, api=None, served=None):
+def main(argv=None, api=None, served=None, sleep=time.sleep, today=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--agent", choices=["health", "meals"], action="append", help="default: both")
     ap.add_argument("--url", default="http://localhost:3000", help="Open WebUI")
     ap.add_argument("--engine-url", default=push.DEFAULT_ENGINE)
     ap.add_argument("--key-file", default=push.DEFAULT_KEY_FILE)
+    ap.add_argument("--timeout", type=int, default=240, help="seconds to wait for each answer")
+    ap.add_argument("--setup-only", action="store_true", help="check the install, ask nothing")
+    ap.add_argument("--keep-chats", action="store_true", help="leave the temporary chats in Open WebUI")
+    ap.add_argument("-v", "--verbose", action="store_true", help="print each answer's first line")
     a = ap.parse_args(argv)
     try:
         if api is None:
@@ -136,11 +274,24 @@ def main(argv=None, api=None, served=None):
         return 2
 
     counts = {"OK": 0, "WARN": 0, "FAIL": 0}
-    for agent in a.agent or ["health", "meals"]:
-        lines, _ = check_setup(api, agent, served)
+
+    def report(agent, lines, label=""):
         for level, msg in lines:
             counts[level] += 1
-            print(f"[{level:<4}] {agent:<6} {msg}")
+            print(f"[{level:<4}] {agent:<6} {label}{msg}")
+
+    for agent in a.agent or ["health", "meals"]:
+        lines, tool_ids = check_setup(api, agent, served)
+        report(agent, lines)
+        if a.setup_only or tool_ids is None:
+            continue
+        model_id = push.AGENTS[agent][3]
+        for question, expected in cases(agent, today):
+            t = time.time()
+            m = ask(api, model_id, tool_ids, question, a.timeout, sleep, a.keep_chats)
+            report(agent, judge(agent, expected, m), f'"{question}" ({time.time() - t:.0f} s): ')
+            if a.verbose and m.get("content"):
+                print("         answer: " + m["content"].strip().splitlines()[0][:200])
     print(f"\n{counts['FAIL']} FAIL, {counts['WARN']} WARN, {counts['OK']} OK")
     return 1 if counts["FAIL"] else 0
 
