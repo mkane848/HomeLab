@@ -10,6 +10,13 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
+- **tests: the Homies' live check, part 1: the install (2026-12-16).** `server/household/homies_live_check.py`, run on
+  the server, checks each Homie's install through Open WebUI's API. FAIL: the model is missing, its base model is not
+  one the engine serves, it has another tool or built-ins on (web search, code, memory...), or the tool's Grocy Valves
+  are unset. WARN: code or prompt not as in the repo, Health with no calendar feed. `tests/test_homies_live_check.py`
+  (10, in CI) against a fake Open WebUI; four rules mutation-checked (each red, file restored byte-identical). Asking
+  the questions through the chat is part 2.
+
 - **Health and Meals installed on the server (2026-12-16).** Both on `qwen3-vl:A3B`, the house agent's model (`qwen3-vl:8B`
   did not fit beside it in the GPU), with built-in tools, web search, code and memory off; the runbooks now say so.
 
