@@ -10,6 +10,16 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
+- **feat: Home, one chat on top of the Homies, part 1: routing and relay (2026-12-17).** Planned with the owner on
+  2026-12-16: relay to one Homie, a small model routes, no cross-area answers in v1. `openwebui_home_pipe.py` 0.1.0
+  is an Open WebUI pipe. The house model, at temperature 0, picks Household, Health or Meals. Home then loads that
+  Homie's own tool through Open WebUI's loader and runs the tool loop itself with the Homie's prompt and base model,
+  because Open WebUI runs a model's tools only for requests from a chat window. A follow-up it cannot place stays
+  with the last Homie; a question for several is asked back; each reply is tagged "(Health)" etc. Prototype on the
+  server: the right Homie and real tool results for appointments, recipes and stock, and the cross-area question asked
+  back. `test_openwebui_home_pipe.py` 17 (new, in CI), mutation-checked seven ways, each red. Not yet: the installer,
+  the runbook and the live check (part 2).
+
 - **feat: the Meals agent (2026-11-19).** The second Homie: a separate "Meals" chat for what to cook and what to buy.
   Runbook: [meals-agent.md](meals-agent.md). Planned with the owner in five approved chunks.
   - **Tool 0.1.0** (`openwebui_meals_tool.py`): what can we make now (Grocy's own stock check), the week's plan,
