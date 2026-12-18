@@ -105,6 +105,38 @@ Clients first, then the servers. Sending a key to a server that has none is harm
 **Undo:** check out the previous `server/docker/docker-compose.llamacpp.yml` (git) and `up -d`, and start node3 with
 `-NoKey`. Clients that send a key keep working against a server without one.
 
+## Rotating a key
+
+When a key may have leaked (printed into a transcript or a log, say), replace it from the desktop:
+
+```powershell
+pwsh -File desktop\scripts\rotate-llamacpp-keys.ps1 -Key household -DryRun   # checks only
+pwsh -File desktop\scripts\rotate-llamacpp-keys.ps1 -Key both                # or fleet, or household
+```
+
+- **No sudo:** the server user is in the docker group. Run it when no batch or window is using the engines: each
+  engine restarts, and for a minute the clients hold a key the server no longer takes.
+- **fleet:** a new key on the desktop, copied to node3; node3's `HomeLab-llamacpp` task restarted; the first key line
+  on the server.
+- **household:** a new key made on the server, in the second key line and in `LLAMACPP_HOUSEHOLD_KEY`. Open WebUI's
+  stored connection key (step 5 above) is set through its admin API (`/openai/config/update`), with
+  `~/.config/household/openwebui-api-key`.
+- **It proves the result:**
+  - `/props` answers 401 without a key and 200 with the new fleet key, on the server and on node3;
+  - the household key gets 200 from `/v1/models`;
+  - Open WebUI lists the models through its connection.
+- **Old copies:** it keeps them as `*.old` until every check passes, then removes them. Afterwards, restart any running
+  OpenCode.
+
+**Undo, after a failure** (the `*.old` copies are still there):
+- Move each `*.old` back over its file. They are:
+  - the desktop's and node3's `llamacpp-api-key.old`;
+  - the server's `~/.config/llamacpp/api-key.old` and `~/HomeLab/server/docker/.env.old`.
+- Then rerun the script with `-Key` for what you want to replace.
+- Or, to restore by hand: restart node3's task, then on the server
+  `docker compose -f server/docker/docker-compose.llamacpp.yml up -d --force-recreate`. Finally, set Open WebUI's
+  connection key again (step 5).
+
 ## Rolled out
 
 *(date, by whom, what step 6 showed)*
