@@ -85,8 +85,8 @@ the record's person and kind (case does not matter).
      `qwen3-vl:A3B`, the house agent's: the three household chats then share one loaded model, where an 8B beside
      it did not fit in the GPU on 2026-12-16). Tools: only "Health". Under Capabilities, leave **off** the built-in tools, web search, code
      interpreter, terminal, memory and image generation: with them on, the model can reach tools beyond its own (on
-     2026-12-16 Health called Open WebUI's built-in `search_calendar_events`). Share it with both
-     accounts.
+     2026-12-16 Health called Open WebUI's built-in `search_calendar_events`). The live check
+     fails when any is on. Share it with both accounts.
    - From then on, after every `git pull`:
      ```bash
      python3 -I server/household/openwebui_push.py --agent health            # dry run
@@ -99,10 +99,18 @@ the record's person and kind (case does not matter).
      chores, and their private feed link. Paste the links only here, never in a chat.
    - `time_zone`: the household's zone (e.g. `America/Chicago`), for feed times given in UTC. Empty means the
      server's zone, which inside a container is often UTC.
-5. **The live check: ask it the four questions** (what's due to book; what's coming up; when was <person> last seen
-   for <kind>; is <date> free) and record the result under "Status" below. **Pass:** "due to book" matches Grocy,
-   "coming up" matches the calendar, and **no event that is not an appointment appears in any answer** (other events
-   appear only as "busy").
+5. **The live check, automated** (after the install and after every `openwebui_push.py --apply`):
+   ```bash
+   python3 -I server/household/homies_live_check.py --agent health      # -v also prints each answer's first line
+   ```
+   It checks the install through Open WebUI's API (base model local, its own tool and no other, no built-in tools,
+   code and prompt as in the repo, Valves set), then asks what's due to book, what's coming up and whether a day is
+   free in temporary chats that it deletes, the way the chat page does, so Open WebUI runs the tool against the real
+   Grocy. A question fails when the model answers without its tool, calls the wrong one or one outside its own tool,
+   writes anything, or answers with placeholders. "Could not do that: ..." from the tool is a WARN with its reason
+   (no appointment list yet, say). Exit 1 on any FAIL. Unit tests: `tests/test_homies_live_check.py`.
+   **Still by eye, once:** "due to book" matches Grocy, "coming up" matches the calendar, and **no event that is not
+   an appointment appears in any answer** (other events appear only as "busy"). Record it under "Status" below.
 
 ## Later
 
