@@ -324,5 +324,77 @@ class Weights(Base):
         self.assertEqual(lc.main(["--hash"]), 2)
 
 
+
+class SplitWeights(Base):
+    # A split GGUF (Qwen4, 2026-12-11): the preset names file 1 of 3 and llama-server loads the other two from beside
+    # it, so the seat table pins all three, in order, and the weights check reads every one of them.
+    def setUp(self):
+        super().setUp()
+        import hashlib
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.bodies = [b"GGUF" + bytes([i]) * 60 for i in (1, 2, 3)]
+        self.shas = [hashlib.sha256(b).hexdigest() for b in self.bodies]
+        self.names = ["m-%05d-of-00003.gguf" % i for i in (1, 2, 3)]
+
+    def tearDown(self):
+        self.tmp.cleanup()
+        super().tearDown()
+
+    def write(self, skip=None, bodies=None):
+        for i, (name, body) in enumerate(zip(self.names, bodies or self.bodies)):
+            if i != skip:
+                with open(os.path.join(self.tmp.name, name), "wb") as fh:
+                    fh.write(body)
+
+    INI = {"*": {}, "m": {"model": "/models/m-00001-of-00003.gguf", "c": "65536", "parallel": "1"}}
+
+    def seats(self, shas=None):
+        pins = ",".join("sha256:" + h for h in (self.shas if shas is None else shas))
+        return {"m": {"num_ctx": "65536", "num_gpu": "-", "from": "-", "weights": pins, "source": "import-server"}}
+
+    def check(self, rehash=False, seats=None):
+        lc.weights_checks(self.INI, seats or self.seats(), lc.LocalBlobs(self.tmp.name), rehash)
+
+    def test_the_shard_names_follow_the_first(self):
+        self.assertEqual(lc.shard_names("m-00001-of-00003.gguf"), self.names)
+        self.assertEqual(lc.shard_names("v-Q4_K_M.gguf"), ["v-Q4_K_M.gguf"])
+
+    def test_one_pin_per_file_passes_the_static_check(self):
+        lc.static_checks(self.INI, self.seats())
+        self.assertEqual(messages("FAIL") + messages("WARN"), [])
+        self.assertTrue(any("all 3 files" in m for m in messages("OK")))
+
+    def test_pinning_only_the_first_file_fails(self):
+        # The gap this closes: shards 2 and 3 (33 GB) were never hashed.
+        lc.static_checks(self.INI, self.seats(shas=self.shas[:1]))
+        self.assertEqual(len(messages("FAIL")), 1)
+        self.assertIn("one of 3 files, but server-seats.tsv pins 1", messages("FAIL")[0])
+
+    def test_every_file_present_and_hashed_passes(self):
+        self.write()
+        self.check(rehash=True)
+        self.assertEqual([l for l, _ in levels()], ["OK"])
+        self.assertIn("all 3 files) and their sha256 matches", messages("OK")[0])
+
+    def test_a_missing_later_file_fails(self):
+        self.write(skip=2)
+        self.check()
+        self.assertEqual(len(messages("FAIL")), 1)
+        self.assertIn("m-00003-of-00003.gguf are not there", messages("FAIL")[0])
+
+    def test_hash_catches_wrong_bytes_in_a_later_file(self):
+        bodies = list(self.bodies)
+        bodies[1] = b"GGUF" + b"\x09" * 60
+        self.write(bodies=bodies)
+        self.check()
+        self.assertEqual(messages("FAIL"), [])
+        lc.results.clear()
+        self.check(rehash=True)
+        self.assertEqual(len(messages("FAIL")), 1)
+        self.assertIn("m-00002-of-00003", messages("FAIL")[0])
+        self.assertEqual(messages("OK"), [])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
