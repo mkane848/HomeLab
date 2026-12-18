@@ -36,6 +36,9 @@
     a fault. Since 2026-12-18 `--models-memory-margin 1024` makes it unload the least recently used idle model until
     the new one fits (both need ~14 GB). A busy model is never unloaded; the request waits. Before that, the second
     model failed with "cudaMalloc failed: out of memory". Logs: "limits reached, removing LRU name=…".
+    Measured 2026-12-18: a swap takes 10 to 15 s. qwen3.6's measured minimum is above what the margin leaves, so the
+    log warns "projected to be short … loading anyway" and loads it alone; anything else loaded (even the CPU 3b,
+    332 MiB) is unloaded first.
 - **The desktop runs no models** (since 2026-11-21: Ollama removed, and its GPU has unresolved crashes). It is the OpenCode client and the harness run host. The old desktop facts (RX 6800 XT on Vulkan, never ROCm; flash attention costing prefill on Vulkan; `OLLAMA_KEEP_ALIVE=4h`) are history in `docs/archive/troubleshooting-incidents.md` and `CHANGELOG.md`.
 - **PowerShell ⇄ bash output mangling**: piping Git-bash stdout into PowerShell renders as UTF-16/ANSI garbage. Redirect bash output to a file and read the file.
 - **Never pass `gh pr create/edit --body "..."` inline from PowerShell.** Backtick is PowerShell's escape character (`` `n `` → newline), so every code span is eaten and stray backslashes litter the rendered PR (this happened on PR #19/#20 and had to be fixed with `gh pr edit`). Write the body to a file and use `--body-file`, then confirm with `gh pr view <n> --json body --jq .body`.
