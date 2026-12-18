@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **tests: the Homies' live check, part 1 (2026-12-16).** `server/household/homies_live_check.py` and its CI test;
+  entry in [docs/household/CHANGELOG.md](docs/household/CHANGELOG.md).
 - **docs: the server's Ollama volume is deleted (2026-12-16).** `docs/plan.md`'s Ollama row; the Health and Meals
   install notes are in [docs/household/CHANGELOG.md](docs/household/CHANGELOG.md).
 
