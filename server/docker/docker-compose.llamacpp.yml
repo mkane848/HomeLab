@@ -62,8 +62,14 @@ services:
       - /dev/nvidia-modeset:/dev/nvidia-modeset
     # Router mode: no -m, a preset file instead. Each [section] of models.ini is a
     # model the server can load on demand (POST /models/load, or its first request);
-    # --models-max caps how many stay resident (it counts models, not VRAM, so the
-    # preset's sizes are what keep two of them inside 16 GB).
+    # Since 2026-12-18 the router swaps models by GPU memory: --models-memory-margin
+    # makes it measure each model's real VRAM once, then unload the least recently used
+    # IDLE model until a new one fits with 1 GiB to spare (a busy model is never
+    # unloaded; the request waits instead). The household chat and the coding seat each
+    # need ~14 GB of the 16, so the first answer after a switch waits for a reload.
+    # Read in llama.cpp v1.1.1 tools/server/server-models-sched.cpp. It does not count
+    # host RAM, so --models-max 2 stays as the cap that keeps two models that spill
+    # experts to RAM (qwen3.6, qwen4) inside the server's 30 GB.
     command:
       - --host
       - 0.0.0.0
@@ -73,6 +79,8 @@ services:
       - /config/models.ini
       - --models-max
       - "2"
+      - --models-memory-margin
+      - "1024"
       # API key (docs/engine-api-keys.md): every path but /health needs `Authorization: Bearer <key>`. The file holds
       # one key per line (# comments allowed): the fleet's and the household chat's, so either can be revoked alone.
       - --api-key-file

@@ -63,6 +63,10 @@ Has   "...and probes llama-server's own /health on 8090 (the image's built-in on
 Check "Ollama's volume is not mounted, nor declared"          ($code -match '(?m)^\s*-\s*ollama_data:|^\s*ollama_data:\s*$') "False"
 Has   "port 8090 published, and served on 8090"                $code '(?s)"8090:8090".*--port\s*\n\s*-\s*"8090"'
 Has   "router mode: --models-preset /config/models.ini"        $code '--models-preset\s*\n\s*-\s*/config/models\.ini'
+# The household chat and the coding seat each need ~14 of the GPU's 16 GB: without the margin the router unloads by
+# count only, and the second big model fails with "cudaMalloc failed: out of memory" (2026-11-26, 2026-12-17).
+Has   "router swaps by GPU memory: --models-memory-margin above 0" $code '--models-memory-margin\s*\n\s*-\s*"?[1-9]\d*"?\s*(\n|$)'
+Has   "...and --models-max still caps host RAM"                $code '--models-max\s*\n\s*-\s*"?[1-9]\d*"?\s*(\n|$)'
 Has   "...and that file is mounted read-only from server/llamacpp" $code '\.\./llamacpp/models\.ini:/config/models\.ini:ro'
 Has   "chat templates mounted read-only from server/llamacpp/templates" $code '(?m)^\s*-\s*\.\./llamacpp/templates:/config/templates:ro\s*$'
 $tplRefs = @(Get-Content -LiteralPath $ini | Where-Object { $_ -match '^\s*chat-template-file\s*=' } | ForEach-Object { ($_ -split '=', 2)[1].Trim() })
