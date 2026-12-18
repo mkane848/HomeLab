@@ -81,15 +81,24 @@ endpoints from [`grocy.openapi.json`](https://github.com/grocy/grocy/blob/master
    - **Workspace → Tools → New:** id `meals_recipes`, name "Meals". Paste the tool file's contents, save. Set its
      `api_key` Valve to the Grocy key (the house tool's, or a separate one).
    - **Workspace → Models → New:** id `meals`, name "Meals". Base model: a local llama-server model (today
-     `qwen3-vl:8b`). Tools: only "Meals". Share it with both accounts.
+     `qwen3-vl:A3B`, the house agent's, as for Health). Tools: only "Meals". Under Capabilities, leave **off** the built-in tools, web search, code
+     interpreter, terminal, memory and image generation: with them on, the model can reach tools beyond its own (on
+     2026-12-16 Health, set up the same way, called Open WebUI's built-in `search_calendar_events`). The live check
+     fails when any is on. Share it with both accounts.
    - After every `git pull`:
      ```bash
      python3 -I server/household/openwebui_push.py --agent meals            # dry run
      python3 -I server/household/openwebui_push.py --agent meals --apply
      ```
-4. **The live check:** ask "what can we make tonight?", "plan this week", "what do we need from Aldi?", "when did we
-   last have <dish>?", and add one recipe by sending a link. Record the result under "Status".
+4. **The live check, automated:** `python3 -I server/household/homies_live_check.py --agent meals` checks the install
+   and asks "what can we make tonight?", "what's on the meal plan this week?" and "what do we need from Aldi?" in
+   temporary chats, as Health's runbook describes (step 5 there). **Still by hand, once there are recipes:** "when did
+   we last have <dish>?", and add one recipe by sending a link (a write, so the check never does it). Record the
+   result under "Status".
 
 ## Status
 
 - **2026-11-19:** built and tested in the repo. The owner's steps 1 to 4 and the CopyMeThat importer are still to do.
+- **2026-12-16:** steps 1 and 3 done on the server (tool 0.1.0 and the `meals` model on `qwen3-vl:A3B`, built-ins
+  off). Grocy has no recipes yet. Sent through the API without its tool attached, the model listed 12 recipes that
+  do not exist: the live check has to catch an answer given without a tool call.
