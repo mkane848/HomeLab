@@ -10,6 +10,24 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
+- **tests: the Homies' live check, part 2: the questions (2026-12-16).** `homies_live_check.py` now also asks Health
+  and Meals three read-only questions each, in temporary chats sent as the chat page sends them (the message runs as
+  Open WebUI's background task, so the tools hit the real Grocy), reads the recorded tool calls back and deletes the
+  chats. FAIL: no tool call, the wrong tool, a tool outside its own, a write with confirm=true, placeholders or an
+  empty answer, an error. "Could not do that: ..." from the tool is a WARN with its reason. The runbooks' live check
+  (Health step 5, Meals step 4) now runs it. `tests/test_homies_live_check.py`: 22 (was 10); four more rules
+  mutation-checked. Run live: 0 FAIL, 4 WARN (no appointment list or feeds yet), 15 OK.
+
+- **tests: the Homies' live check, part 1: the install (2026-12-16).** `server/household/homies_live_check.py`, run on
+  the server, checks each Homie's install through Open WebUI's API. FAIL: the model is missing, its base model is not
+  one the engine serves, it has another tool or built-ins on (web search, code, memory...), or the tool's Grocy Valves
+  are unset. WARN: code or prompt not as in the repo, Health with no calendar feed. `tests/test_homies_live_check.py`
+  (10, in CI) against a fake Open WebUI; four rules mutation-checked (each red, file restored byte-identical). Asking
+  the questions through the chat is part 2.
+
+- **Health and Meals installed on the server (2026-12-16).** Both on `qwen3-vl:A3B`, the house agent's model (`qwen3-vl:8B`
+  did not fit beside it in the GPU), with built-in tools, web search, code and memory off; the runbooks now say so.
+
 - **feat: the Meals agent (2026-11-19).** The second Homie: a separate "Meals" chat for what to cook and what to buy.
   Runbook: [meals-agent.md](meals-agent.md). Planned with the owner in five approved chunks.
   - **Tool 0.1.0** (`openwebui_meals_tool.py`): what can we make now (Grocy's own stock check), the week's plan,
