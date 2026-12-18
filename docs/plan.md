@@ -86,3 +86,5 @@ From [audit-2026-11-09.md](audit-2026-11-09.md) → "Open: work for an agent":
 
 - The household assistant ([household-assistant.md](household-assistant.md)), phases 1 and 2 running on the server
   since 2026-11-08. Its chat shares the server's GPU with the coding seat, so it stays off during a test window.
+  Outside a window the two swap by themselves since 2026-12-18 (`--models-memory-margin`): only one fits in the 16 GB,
+  and the first answer after a switch waits for the reload.
