@@ -23,6 +23,15 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
   empty answer, an error. "Could not do that: ..." from the tool is a WARN with its reason. The runbooks' live check
   (Health step 5, Meals step 4) now runs it. `tests/test_homies_live_check.py`: 22 (was 10); four more rules
   mutation-checked. Run live: 0 FAIL, 4 WARN (no appointment list or feeds yet), 15 OK.
+- **feat: Home, one chat on top of the Homies, part 1: routing and relay (2026-12-17).** Planned with the owner on
+  2026-12-16: relay to one Homie, a small model routes, no cross-area answers in v1. `openwebui_home_pipe.py` 0.1.0
+  is an Open WebUI pipe. The house model, at temperature 0, picks Household, Health or Meals. Home then loads that
+  Homie's own tool through Open WebUI's loader and runs the tool loop itself with the Homie's prompt and base model,
+  because Open WebUI runs a model's tools only for requests from a chat window. A follow-up it cannot place stays
+  with the last Homie; a question for several is asked back; each reply is tagged "(Health)" etc. Prototype on the
+  server: the right Homie and real tool results for appointments, recipes and stock, and the cross-area question asked
+  back. `test_openwebui_home_pipe.py` 17 (new, in CI), mutation-checked seven ways, each red. Not yet: the installer,
+  the runbook and the live check (part 2).
 
 - **tests: the Homies' live check, part 1: the install (2026-12-16).** `server/household/homies_live_check.py`, run on
   the server, checks each Homie's install through Open WebUI's API. FAIL: the model is missing, its base model is not
