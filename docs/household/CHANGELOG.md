@@ -10,6 +10,9 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
+- **Health and Meals installed on the server (2026-12-16).** Both on `qwen3-vl:A3B`, the house agent's model (`qwen3-vl:8B`
+  did not fit beside it in the GPU), with built-in tools, web search, code and memory off; the runbooks now say so.
+
 - **feat: the Meals agent (2026-11-19).** The second Homie: a separate "Meals" chat for what to cook and what to buy.
   Runbook: [meals-agent.md](meals-agent.md). Planned with the owner in five approved chunks.
   - **Tool 0.1.0** (`openwebui_meals_tool.py`): what can we make now (Grocy's own stock check), the week's plan,
