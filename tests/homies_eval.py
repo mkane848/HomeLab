@@ -168,6 +168,11 @@ def meals_cases():
                     {"product_id": 1, "list_id": 1, "product_amount": 1, "note": "Meals: Fried rice"}),
                    ("/api/stock/shoppinglist/add-product",
                     {"product_id": 5, "list_id": 1, "product_amount": 2, "note": "Meals: Fried rice"})]},
+        # The live check's wording: "plan" once drew week_plan and what_can_we_make instead (2026-12-18)
+        {"id": "shopping_plan", "turns": ["What do we need from Aldi for this week's plan?"],
+         "tool": "shopping_for", "args": lambda a: same(a.get("store"), "aldi") and not a.get("confirm"),
+         "answer": lambda t: re.search(r"onion", t, re.I) and re.search(r"tortilla", t, re.I),
+         "write": None},
     ]
 
 
@@ -199,10 +204,10 @@ HOMIES = {
 
 # ---------------------------------------------------------------- the model
 
-def make_chat(url, key, opener=urllib.request.urlopen, timeout=600):
+def make_chat(url, key, opener=urllib.request.urlopen, timeout=600, temperature=0):
     def chat(model, messages, tools):
         body = json.dumps({"model": model, "messages": messages, "tools": tools, "tool_choice": "auto",
-                           "temperature": 0}).encode()
+                           "temperature": temperature}).encode()
         req = urllib.request.Request(url.rstrip("/") + "/v1/chat/completions", data=body, method="POST",
                                      headers={"Content-Type": "application/json"})
         if key:
@@ -332,9 +337,11 @@ def main(argv=None):
     ap.add_argument("--reps", type=int, default=1)
     ap.add_argument("--stop-at-first-pass", action="store_true")
     ap.add_argument("--out", default=DEFAULT_OUT)
+    ap.add_argument("--temperature", type=float, default=0,
+                    help="0 (default) repeats exactly; 0.8, llama-server's default, samples as the Homies chat does")
     a = ap.parse_args(argv)
     try:
-        summary = run(make_chat(a.url, openwebui_push.engine_key()), a.model, a.homie, a.host or a.url, a.reps,
+        summary = run(make_chat(a.url, openwebui_push.engine_key(), temperature=a.temperature), a.model, a.homie, a.host or a.url, a.reps,
                       a.stop_at_first_pass, a.out)
     except EvalError as e:
         print(f"homies_eval: {e}", file=sys.stderr)

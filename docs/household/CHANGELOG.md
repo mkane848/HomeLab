@@ -10,6 +10,17 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
+- **fix: Meals answers "what do we need from a store?" with `shopping_for` (2026-12-18).** The live check's
+  "What do we need from Aldi for this week's plan?" called `week_plan` and `what_can_we_make` instead, and never
+  worked out the shopping: 9 of 15 times through Open WebUI. **Prompt:** a what-to-buy question calls `shopping_for`
+  straight away, as it reads the plan and the stock itself. **Tool 0.1.1:** the descriptions say the same
+  (`shopping_for` leads with "What do we need from a store"; `week_plan` and `what_can_we_make` point to it). Live,
+  15 rounds each, same day: `shopping_for` called 6/15 before, 14/15 after (one-sided Fisher exact p = 0.0026); the
+  other two questions 30/30 both times. Deployed for the measurement (`openwebui_push.py --agent meals --apply`,
+  0.1.0 -> 0.1.1). **`tests/homies_eval.py`:** a `shopping_plan` case with the live check's wording, and
+  `--temperature` (default 0). At temperature 0 the eval never shows the miss (48/48), nor at 0.8 (shopping cases
+  80/80 called `shopping_for`): the miss comes with Open WebUI and the real Grocy, so the live check is the measure
+  for it. At 0.8 the eval passed 113/120 before and 119/120 after.
 - **fix: "where is it?" gets where it is kept, not the store (2026-12-16).** The owner asked Household where an item is
   stored and got the store it was bought at. `find_products` printed `store X; kept in Y`, and the model read the
   store as the answer. **Tool 0.3.6:** each line now leads with `kept in Y`, and the store reads `usually bought at X`;
