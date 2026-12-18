@@ -73,6 +73,7 @@ jobs:
           python3 -m unittest -v tests/test_openwebui_home_pipe.py
           python3 -m unittest -v tests/test_homies_eval.py
           python3 -m unittest -v tests/test_openwebui_push.py
+          python3 -m unittest -v tests/test_homies_live_check.py
           python3 -m unittest -v tests/test_household_backup.py
           python3 -m unittest -v tests/test_model_ports_firewall.py
           python3 -I tests/test_planner_done.py
