@@ -87,4 +87,6 @@ From [audit-2026-11-09.md](audit-2026-11-09.md) → "Open: work for an agent":
 - The household assistant ([household-assistant.md](household-assistant.md)), phases 1 and 2 running on the server
   since 2026-11-08. Its chat shares the server's GPU with the coding seat, so it stays off during a test window.
   Outside a window the two swap by themselves since 2026-12-18 (`--models-memory-margin`): only one fits in the 16 GB,
-  and the first answer after a switch waits for the reload.
+  and the first answer after a switch waits for the reload. Measured 2026-12-18: 9.9 s to swap the chat in, 14.4 s to
+  swap the coding seat back (0.3 s once loaded); a chat question sent during a coding answer waited for it to finish,
+  then swapped (21.3 s in all). No out-of-memory errors.
