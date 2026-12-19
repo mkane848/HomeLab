@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **fix: Meals picks `shopping_for` for "what do we need from a store?" (2026-12-18).** Live, 6/15 -> 14/15; entry in
+  [docs/household/CHANGELOG.md](docs/household/CHANGELOG.md).
 - **docs: the server's model swaps, measured live (2026-12-18).** After #305 was deployed: the router measured all eight models in about 6 s at start. The chat swapped in over the coding seat in 9.9 s, and the coding seat swapped back in 14.4 s (0.3 s once loaded). A chat question sent during a long coding answer waited for it (11.5 s), then swapped: 21.3 s in all. No out-of-memory errors. qwen3.6 loads alone with a "projected to be short" warning, so it unloads anything else first, the CPU 3b included. `docs/plan.md` and `docs/reference/gotchas.md` carry the numbers.
 - **fix: the weights check hashes every file of a split GGUF (2026-12-16).** The Qwen4 seat loads three files, but `models/server-seats.tsv` pinned only the first (10 MB), so `llamacpp-check.sh --hash` never read the other two (33 GB). A seat's `weights` now pins one sha256 per file, in order, comma-separated; the static check FAILs when the count differs from the files the name implies (`-00001-of-00003.gguf`), and the weights check reads and hashes each one. Run on the server: all three Qwen4 files match, 0 FAIL, 31 OK. `test_llamacpp_check.py` 37 (six new), mutation-checked two ways (the count rule, hashing only the first file), each red.
 - **tests: the Homies' live check, part 2 (2026-12-16).** It asks each Homie its questions through Open WebUI; entry in

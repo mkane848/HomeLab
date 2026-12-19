@@ -1,7 +1,7 @@
 """
 title: Meals (recipes, meal plan, shopping)
 author: household assistant (docs/household/meals-agent.md)
-version: 0.1.0
+version: 0.1.1
 description: What can we make with what is in the house, the week's meal plan, the shopping for it per store, when we last had a dish, and adding a recipe. Recipes, stock, the plan and the list all live in Grocy.
 """
 # The Meals Homie (docs/homies.md, docs/household/meals-agent.md). One tool file, as Open WebUI loads it; it shares
@@ -175,7 +175,7 @@ class Tools:
     async def what_can_we_make(self, max_missing: int = 2) -> str:
         """
         List the household's recipes that can be made with what is in the house now, then those missing only a few
-        ingredients, naming what is missing.
+        ingredients, naming what is missing. Not for what to buy for the plan: that is shopping_for.
         :param max_missing: also list recipes missing up to this many ingredients, default 2
         """
         def go():
@@ -200,7 +200,7 @@ class Tools:
 
     async def week_plan(self, start: str = "") -> str:
         """
-        Show the meal plan for seven days.
+        Show the meal plan for seven days. Not for what to buy for it: shopping_for reads the plan itself.
         :param start: the first day, YYYY-MM-DD, today or tomorrow; empty means today
         """
         def go():
@@ -241,8 +241,9 @@ class Tools:
     async def shopping_for(self, store: str, start: str = "", confirm: bool = False,
                            __messages__: list = None) -> str:
         """
-        Work out what to buy at one store for the week's meal plan: the planned recipes' ingredients that are not in
-        stock and not already on the shopping list, for products bought at that store or at any store. Call it first
+        What do we need from a store: works out what to buy at one store for the week's meal plan, reading the plan
+        and the stock itself. That is the planned recipes' ingredients that are not in stock and not already on the
+        shopping list, for products bought at that store or at any store. Call it first
         with confirm false and show the user the list; call it again with confirm true only after the user says OK,
         to put them on the shopping list.
         :param store: the store, as in Grocy's stores
