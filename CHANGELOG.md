@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **docs: `docs/plan.md` brought up to date from the repo's records to 2026-12-18 (2026-12-25).** Milestone steps 2 to
+  4 marked partly done with what each record shows (b12977 on both hosts, the server redeployed with #305, the
+  2026-12-17 key rotation's 401/200 on both engines) and what is not recorded (the server reboot, node3's pull and
+  OpenCode update, `sync-opencode.ps1`, `test-toolcalls.ps1`, the firewall rule). The Ollama row's server part is
+  done (#284 closed); the owner's engine-key step becomes "record the rollout"; Health and Meals are listed as
+  installed, with their remaining steps in #289 and #290. `docs/roadmap.md`'s Ollama section logs the server's
+  volume deletion. Not a fresh check of the hosts.
 - **fix: Meals picks `shopping_for` for "what do we need from a store?" (2026-12-18).** Live, 6/15 -> 14/15; entry in
   [docs/household/CHANGELOG.md](docs/household/CHANGELOG.md).
 - **docs: the server's model swaps, measured live (2026-12-18).** After #305 was deployed: the router measured all eight models in about 6 s at start. The chat swapped in over the coding seat in 9.9 s, and the coding seat swapped back in 14.4 s (0.3 s once loaded). A chat question sent during a long coding answer waited for it (11.5 s), then swapped: 21.3 s in all. No out-of-memory errors. qwen3.6 loads alone with a "projected to be short" warning, so it unloads anything else first, the CPU 3b included. `docs/plan.md` and `docs/reference/gotchas.md` carry the numbers.
