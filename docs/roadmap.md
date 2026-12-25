@@ -48,6 +48,10 @@ stays. This closes "Replacing Ollama" Phase 6 below; Phase 4 (a desktop llama-se
      model store, the `OLLAMA_*` User variables or the updater firewall rule. `ollama-inventory.ps1` there lists
      whatever is left, and says "nothing Ollama is left on this machine" when the desktop is done. Left: the server
      and node3.
+
+     **Server: done 2026-12-16.** `docker_ollama_data` deleted with the owner's yes after `ollama-inventory.sh` printed
+     READY (158 GB freed); issue #284 closed 2026-12-25. **Desktop:** `M:\ollama` gone (checked 2026-12-11); the
+     `OLLAMA_HOST` check and the OpenCode re-stage are still open (#286). **node3:** the app is still installed.
   2. **Redeploy the server** (pull `main`, recreate `llamacpp-server`), together with the engine API-key rollout:
      [engine-api-keys.md](engine-api-keys.md) → "Rollout".
   3. **node3: `git pull`**, then restart its llama-server (`Stop-ScheduledTask HomeLab-llamacpp; Start-ScheduledTask
