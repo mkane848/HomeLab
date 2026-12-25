@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **server: the Qwen4 candidate seat moves to `n-cpu-moe` 18 with a 4,096 batch, from 30 at the default batch (2026-12-25;
+  repo side only, not deployed).** The first tool-call probe passed on b12977 (`write_file` with the right arguments).
+  Swept on the server with `tests/bench-speed.ps1`: at 30k tokens, 18 with the 4,096 batch reads 2,945 to 2,952 tok/s and
+  decodes 49.4 with 930 MiB of VRAM free; 15 at batch 512 reads 1,164 to 1,172 and decodes 52.6 to 53.4; 30 at batch 512
+  reads 583 to 590 and decodes 37.2 to 37.8. The first 4,096 run at 18 ran beside ffmpeg renders on the host and its rows
+  are marked `CONTAMINATED`. The 512 sweep did not check for renders. qwen3.6 drafts with MTP and Qwen4 does not. Whether
+  30 GB of RAM is enough for a long agent task is not settled by these short filler prompts.
 - **docs: `docs/plan.md` brought up to date from the repo's records to 2026-12-18 (2026-12-25).** Milestone steps 2 to
   4 marked partly done with what each record shows (b12977 on both hosts, the server redeployed with #305, the
   2026-12-17 key rotation's 401/200 on both engines) and what is not recorded (the server reboot, node3's pull and

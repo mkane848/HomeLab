@@ -142,3 +142,43 @@ timestamp	host	engine	engineVersion	model	numCtx	targetTokens	promptTokens	loadS
 2026-11-04T17:33:03	server-qwen3.6-ub20	llamacpp	b11561-e937b17a2	qwen3.6:ub20	65536	30000	30214	0.1	2386.9	68.3	128				rep 1
 2026-11-04T17:33:07	server-qwen3.6-ub20	llamacpp	b11561-e937b17a2	qwen3.6:ub20	65536	3000	3027	0.3	2111.8	72.8	128				rep 2
 2026-11-04T17:33:21	server-qwen3.6-ub20	llamacpp	b11561-e937b17a2	qwen3.6:ub20	65536	30000	30166	0.1	2394.1	69.2	128				rep 2
+2026-12-25T12:01:01	server-qwen4-moe30	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	0	929	0			1				warm-up (load, chars-per-token calibration); loadS approximate; placement not reported by llama-server
+2026-12-25T12:01:11	server-qwen4-moe30	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	3000	3056	0	494.1	38.6	128				rep 1
+2026-12-25T12:02:06	server-qwen4-moe30	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30145	0.1	583.2	37.2	128				rep 1
+2026-12-25T12:02:15	server-qwen4-moe30	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	3000	3054	0.2	522.7	39.7	128				rep 2
+2026-12-25T12:03:09	server-qwen4-moe30	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	29998	0.1	590.1	37.8	128				rep 2
+2026-12-25T12:03:28	server-qwen4-moe22	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	0	926	0			1				warm-up (load, chars-per-token calibration); loadS approximate; placement not reported by llama-server
+2026-12-25T12:03:35	server-qwen4-moe22	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	3000	3091	0	704.6	48.3	128				rep 1
+2026-12-25T12:04:15	server-qwen4-moe22	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	29959	0.1	812	44.4	128				rep 1
+2026-12-25T12:04:22	server-qwen4-moe22	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	3000	3029	0.2	728.8	47.5	128				rep 2
+2026-12-25T12:05:02	server-qwen4-moe22	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30274	0.1	814.8	44.7	128				rep 2
+2026-12-25T12:05:21	server-qwen4-moe15	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	0	905	0			1				warm-up (load, chars-per-token calibration); loadS approximate; placement not reported by llama-server
+2026-12-25T12:05:27	server-qwen4-moe15	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	3000	3123	0	976.9	57.9	128				rep 1
+2026-12-25T12:05:55	server-qwen4-moe15	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30077	0.1	1171.7	53.4	128				rep 1
+2026-12-25T12:06:00	server-qwen4-moe15	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	3000	3036	0.2	1026.4	58.4	128				rep 2
+2026-12-25T12:06:29	server-qwen4-moe15	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30095	0.1	1163.9	52.6	128				rep 2
+2026-12-25T12:06:48	server-qwen4-moe14	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	0	919	0			1				warm-up (load, chars-per-token calibration); loadS approximate; placement not reported by llama-server
+2026-12-25T12:07:15	server-qwen4-moe14	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30499	0.1	1234.6	53.9	128				rep 1
+2026-12-25T12:07:42	server-qwen4-moe14	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30083	0.2	1249.3	52.7	128				rep 2
+2026-12-25T12:07:57	server-qwen4-moe15	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	0	928	0			1				warm-up (load, chars-per-token calibration); loadS approximate; placement not reported by llama-server
+2026-12-25T12:08:52	server-qwen4-moe15	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	60000	60596	0.1	1162.8	48.6	128				rep 1
+2026-12-25T12:29:56	server-qwen4-b4096-moe19	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	0	931	0			1				warm-up (load, chars-per-token calibration); loadS approximate; placement not reported by llama-server
+2026-12-25T12:30:00	server-qwen4-b4096-moe19	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	3000	3038	0.1	1771.3	49.7	128				rep 1
+2026-12-25T12:30:14	server-qwen4-b4096-moe19	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30212	0.1	2792.9	47.7	128				rep 1
+2026-12-25T12:30:18	server-qwen4-b4096-moe19	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	3000	3012	0.2	2157.9	51.5	128				rep 2
+2026-12-25T12:30:31	server-qwen4-b4096-moe19	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30344	0.1	2859.2	45.3	128				rep 2
+2026-12-25T12:31:05	server-qwen4-b4096-moe18	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	0	926	0			1				warm-up (load, chars-per-token calibration); loadS approximate; placement not reported by llama-server; CONTAMINATED: vod-music ffmpeg renders on the host, do not use
+2026-12-25T12:31:10	server-qwen4-b4096-moe18	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	3000	3085	0.1	1642.4	40.5	128				rep 1; CONTAMINATED: vod-music ffmpeg renders on the host, do not use
+2026-12-25T12:31:25	server-qwen4-b4096-moe18	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30205	0.1	2516.6	39	128				rep 1; CONTAMINATED: vod-music ffmpeg renders on the host, do not use
+2026-12-25T12:31:30	server-qwen4-b4096-moe18	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	3000	3035	0.3	1833	41.4	128				rep 2; CONTAMINATED: vod-music ffmpeg renders on the host, do not use
+2026-12-25T12:31:46	server-qwen4-b4096-moe18	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30104	0.1	2547.8	37.8	128				rep 2; CONTAMINATED: vod-music ffmpeg renders on the host, do not use
+2026-12-25T12:41:27	server-qwen4-b4096-moe18	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	0	931	0			1				warm-up (load, chars-per-token calibration); loadS approximate; placement not reported by llama-server
+2026-12-25T12:41:31	server-qwen4-b4096-moe18	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	3000	3057	0	2132.5	52.2	128				rep 1
+2026-12-25T12:41:44	server-qwen4-b4096-moe18	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30071	0.1	2944.8	49.4	128				rep 1
+2026-12-25T12:41:48	server-qwen4-b4096-moe18	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	3000	3041	0.2	2212.9	52.4	128				rep 2
+2026-12-25T12:42:01	server-qwen4-b4096-moe18	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30228	0.1	2951.8	49.4	128				rep 2
+2026-12-25T12:42:29	server-qwen4-b4096-moe17	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	0	924	0			1				warm-up (load, chars-per-token calibration); loadS approximate; placement not reported by llama-server
+2026-12-25T12:42:42	server-qwen4-b4096-moe17	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30389	0.1	3003.3	50.6	128				rep 1
+2026-12-25T12:42:54	server-qwen4-b4096-moe17	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	30000	30048	0.2	3026.3	50.3	128				rep 2
+2026-12-25T12:43:11	server-qwen4-b4096-moe18	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	0	923	0			1				warm-up (load, chars-per-token calibration); loadS approximate; placement not reported by llama-server
+2026-12-25T12:43:34	server-qwen4-b4096-moe18	llamacpp	b12977-1579b0254	qwen4-35b-a3b	65536	60000	61100	0.1	3070	44.9	128				rep 1
