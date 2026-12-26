@@ -1,0 +1,14 @@
+run	taskId	model	engineBuild	context	reasoningBudget	result	minutes
+first-look	lfc-07-digest-split	qwen3.6:35b-a3b-coding	b12977	65536	8192	PASS	8.2
+first-look	lfc-07-digest-split	qwen4-35b-a3b	b12977	65536	8192	PASS	19.7
+first-look	kane-14-undo-toast-timer	qwen3.6:35b-a3b-coding	b12977	65536	8192	PASS	2.6
+first-look	kane-14-undo-toast-timer	qwen4-35b-a3b	b12977	65536	8192	PASS	5.2
+first-look	real-02	qwen3.6:35b-a3b-coding	b12977	65536	8192	FAIL	1.3
+first-look	real-02	qwen4-35b-a3b	b12977	65536	8192	PASS	6.0
+first-look	kane-08-aristocrats-false-positives	qwen3.6:35b-a3b-coding	b12977	65536	8192	FAIL	41.0
+first-look	kane-08-aristocrats-false-positives	qwen4-35b-a3b	b12977	65536	8192	TIMEOUT	45.0
+first-look	wp-5b	qwen3.6:35b-a3b-coding	b12977	65536	8192	FAIL	12.4
+first-look	wp-5b	qwen4-35b-a3b	b12977	65536	8192	TIMEOUT	45.0
+stopped-rerun	kane-08-aristocrats-false-positives	qwen4-35b-a3b	b12977	65536	4096	STOPPED	34
+corrected	kane-08-aristocrats-false-positives	qwen4-35b-a3b	b13368	131072	24576	PASS	42.8
+corrected	wp-5b	qwen4-35b-a3b	b13368	131072	24576	FAIL	31.1

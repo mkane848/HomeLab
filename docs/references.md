@@ -192,6 +192,13 @@ there.
 | s1-budget-forcing | "s1: Simple test-time scaling", Niklas Muennighoff et al., arXiv 2501.19393, 2025-01-31 (abstract read 2026-11-03) — budget forcing: "forcefully terminating the model's thinking process", or extending it by appending "Wait" | <https://arxiv.org/abs/2501.19393> |
 | llamacpp-budget-bug | llama.cpp issue #22717 (read 2026-11-03) — from b9020 the budget message was replaced by junk, so models ran past the budget and looped (qwen3.6-35b-a3b among those affected); fixed by PR #22740, closed 2026-05-08 | <https://github.com/ggml-org/llama.cpp/issues/22717> |
 | llamacpp-budget-conclusion | llama.cpp PR #21141, "common: add two-phase graceful reasoning budget termination" (read 2026-11-03, open) — `--reasoning-budget-conclusion N` would give the model N tokens to close its thinking after the message, instead of the hard cut at the budget | <https://github.com/ggml-org/llama.cpp/pull/21141> |
+| qwen4-model-card | Qwen, "Qwen4-35B-A3B" model card (read 2026-12-26): `reasoning_effort` levels, preserved thinking, sampling per mode | <https://huggingface.co/Qwen/Qwen4-35B-A3B> |
+| qwen4-gguf | ggml-org, "Qwen4-35B-A3B-GGUF" (read 2026-12-26): the Q4_K_M shards and MTP files | <https://huggingface.co/ggml-org/Qwen4-35B-A3B-GGUF> |
+| llamacpp-v1.2.0 | llama.cpp release v1.2.0 (16 December 2026) | <https://github.com/ggml-org/llama.cpp/releases/tag/v1.2.0> |
+| llamacpp-q8-attention | llama.cpp PR #33682, "CUDA: sparse flash attention decode for a q8_0 K/V cache" (merged 7 December 2026) | <https://github.com/ggml-org/llama.cpp/pull/33682> |
+| llamacpp-mtp-crash | llama.cpp issue #33673, CUDA illegal memory access with draft-mtp depth >= 2 on Qwen4 (read 2026-12-26, open) | <https://github.com/ggml-org/llama.cpp/issues/33673> |
+| llamacpp-qwen4-off | llama.cpp issue #33743, Qwen4 template cannot disable thinking (read 2026-12-26, open) | <https://github.com/ggml-org/llama.cpp/issues/33743> |
+| llamacpp-qwen4-off-fix | llama.cpp PR #33760, disable thinking when `reasoning_effort=off` (read 2026-12-26, open) | <https://github.com/ggml-org/llama.cpp/pull/33760> |
 
 Where used: [roadmap.md](roadmap.md) ("Why qwen3.6 fails where it does": the thinking-budget test and how to tune it);
 `mia-amini-overthink` also → [methodology.md](methodology.md) ("What we report") and `tests/summarize-rounds.ps1`

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **docs: the Qwen4 comparison is recorded and closed; qwen3.6 stays the coding seat (2026-12-26).**
+  `docs/qwen4-comparison.md` has the method, the settings of all three runs, the results and what they do not show;
+  verdict rows are in `tests/results/qwen4-comparison/runs.tsv`. Milestone step 8 leaves `docs/plan.md`. No deployed
+  setting changed.
 - **server: the Qwen4 candidate seat moves to `n-cpu-moe` 18 with a 4,096 batch, from 30 at the default batch (2026-12-25;
   repo side only, not deployed).** The first tool-call probe passed on b12977 (`write_file` with the right arguments).
   Swept on the server with `tests/bench-speed.ps1`: at 30k tokens, 18 with the 4,096 batch reads 2,945 to 2,952 tok/s and

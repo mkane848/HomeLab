@@ -28,6 +28,7 @@ One homelab: a server and two PCs running local LLMs, driven from OpenCode (dail
 | [plan.md](plan.md) | The live plan: in flight, next, the owner's steps, parked |
 | [roadmap.md](roadmap.md) | The dated log: past backlogs and results, with the anchors other docs cite |
 | [llamacpp-trial.md](llamacpp-trial.md) | llama.cpp engine trial: runbook and results |
+| [qwen4-comparison.md](qwen4-comparison.md) | Qwen4 against qwen3.6 (2026-12-26): qwen3.6 stays; settings, results and what to try if reopened |
 | [main-seat-trial.md](main-seat-trial.md) | The plain-language trial that chose the main seat |
 | [adversarial-review-2026-09-29.md](adversarial-review-2026-09-29.md), [adversarial-review-2026-10-23.md](adversarial-review-2026-10-23.md) | What each harness measures, what to stop claiming (the second was written by a Claude subagent) |
 | [audit-2026-09-29/](audit-2026-09-29/README.md) | Working material of the 2026-09-29 benchmark audit: the independent review, mining notes, validation rig and its runs, and the conversation |
