@@ -13,8 +13,8 @@ folds the pilot, the dry run and the planner round into one sequence.
 ## Current milestone: the fleet as a usable code implementer (set 2026-12-11)
 
 **Done means:** one real task, in the owner's words, delivered by the fleet as a branch, with the owner's verdict recorded.
-Everything below serves that; nothing outside it starts first. Qwen4 is a side comparison, not a gate: qwen3.6 is the
-seat until a paired run says otherwise.
+Everything below serves that; nothing outside it starts first. qwen3.6 is the seat: the Qwen4 comparison closed on
+2026-12-26 ([qwen4-comparison.md](qwen4-comparison.md)).
 
 | # | Step | Who | Proof |
 |---|---|---|---|
@@ -25,10 +25,6 @@ seat until a paired run says otherwise.
 | 5 | The container dry run on a real task: `docker-base.ps1`, then `attempt-dryrun.ps1 -Task <id> -Build` (#277); and one planner round with `-CheckManifest` (#275) | owner | both complete; the volume-versus-bind-mount question in [container-runs.md](container-runs.md) settled |
 | 6 | The pilot: one task in the owner's words, through `new-real-task.ps1`, `deliver-attempt.ps1` and `record-verdict.ps1` | owner and agent | a delivered branch and a verdict row. 3 to 5 tasks later, for the Gate's false-positive rate |
 | 7 | The new era's baseline, once: [opencode-2-migration.md](opencode-2-migration.md) step 5.4 and an era marker in `tests/results/NOTES.md` | agent | the marker, written after steps 1 to 3, because llama.cpp, OpenCode and the config all moved |
-| 8 | Qwen4 against qwen3.6, task by task, paired ([methodology.md](methodology.md) → "How to compare two arms"), after #280 rolls out and the first load sets `n-cpu-moe` | agent | a paired sign test per [methodology.md](methodology.md); no reps fixed in advance (compute n for ~80% power) |
-
-**Open question, not a step:** 30 GB of RAM against a ~33 GB Qwen4 is tight. The 64 GB RAM decision stays parked
-([hardware.md](hardware.md)) until step 8 gives a number.
 
 ## In flight
 

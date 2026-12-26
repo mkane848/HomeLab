@@ -17,8 +17,16 @@ The backlog and result log for the hybrid LLM fleet. Items are TODOs, not commit
 | Context budget | [Context budget: 32k vs 64k](#context-budget-32k-vs-64k-per-seat-measured-and-trialled-2026-09-27-adopted-for-six-seats-by-merging-the-trial-pr) |
 | Context overflow | [Context overflow](#context-overflow-the-qwen359b-template-crash-and-silent-task-loss-2026-10-04) |
 | Real-use tasks | [Real-use tasks](#real-use-tasks-the-owners-own-prompts-planned-2026-10-04) |
+| Qwen4 comparison closed (2026-12-26) | [Qwen4 comparison](#qwen4-comparison-closed-2026-12-26) |
 | Ollama removed (2026-11-21) | [Ollama removed](#ollama-removed-2026-11-21) |
 | Task set expansion III (2026-11-23) | [Task set expansion III](#task-set-expansion-iii-13-tasks-from-lfc-bot-and-asohav-2026-11-23) |
+
+## Qwen4 comparison closed (2026-12-26)
+
+The owner keeps `qwen3.6:35b-a3b-coding`. Milestone step 8 (a paired Qwen4 run) was dropped, not completed: each task ran
+once. With corrected settings Qwen4 passed `kane-08` and failed `wp-5b`. Method, settings, results and what to try if it is
+reopened: [qwen4-comparison.md](qwen4-comparison.md). Whether 30 GB of RAM is enough for long Qwen4 runs was not
+measured; the RAM decision stays with [hardware.md](hardware.md).
 
 ## Ollama removed (2026-11-21)
 
