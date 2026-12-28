@@ -23,6 +23,13 @@ isolated() {
   net="$("$D" network inspect -f "$f" "agent-$1_agent-net")" || net="no network"
   [ "$net" = "true isolated false []" ] || [ "$net" = "true isolated false [invalid IP]" ]
 }
+# Docker leaves an exec'd process running when its terminal goes away, so end this terminal's OpenCode by its mark.
+# Other terminals and the server, which does the agent's work, don't carry the mark.
+detach() {
+  trap '' HUP INT TERM
+  "$D" exec "agent-$1" bash -c 'p="$(grep -lzx "AGENT_ATTACH=$1" /proc/[0-9]*/environ | cut -d/ -f3)"
+    [ -z "$p" ] || { kill $p; sleep 2; kill -9 $p; }' bash "$2" </dev/null >/dev/null 2>&1 || true
+}
 name() { [[ "${1:-}" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || die "a project name is lower-case letters, digits and dashes"; }
 
 case "${1:-}" in
@@ -52,7 +59,10 @@ case "${1:-}" in
       esac
     done
     die "agent-$2 is still starting after 2 minutes (a large clone?): see docker logs agent-$2" ;;
-  attach) name "${2:-}"; exec "$D" exec -it "agent-$2" opencode --server http://127.0.0.1:4096 ;;
+  attach)
+    name "${2:-}"; id="$(openssl rand -hex 8)"
+    trap 'detach "$2" "$id"' EXIT; trap 'exit 129' HUP; trap 'exit 143' TERM
+    "$D" exec -it -e "AGENT_ATTACH=$id" "agent-$2" opencode --server http://127.0.0.1:4096 ;;
   stop)   name "${2:-}"; "$D" stop "agent-$2" "agent-$2-proxy" ;;
   remove) name "${2:-}"; "$D" rm -f "agent-$2" "agent-$2-proxy" ;;
   status) "$D" ps -a --filter label=homelab.agent --format 'table {{.Names}}\t{{.Status}}' ;;

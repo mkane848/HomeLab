@@ -62,7 +62,7 @@ it falls back to `docker compose up -d`. The container's own policy is `restart:
 - `docker/docker-compose.llamacpp.yml` — the llama-server stack: CUDA image pinned to a build, the five `/dev/nvidia*`
   nodes listed explicitly, a healthcheck that fails when the container loses the GPU, `--api-key-file`
 - `docker/docker-compose.household.yml` — the household stack
-- `docker/agent/`, `scripts/agent.sh` — one project's coding agent in a container ([docs/agent-containers.md](../docs/agent-containers.md); not running yet)
+- `docker/agent/`, `scripts/agent.sh` — one project's coding agent in a container ([docs/agent-containers.md](../docs/agent-containers.md))
 - `docker/.env.example` — copy to `.env` and fill in values
 - `llamacpp/models.ini` — the router preset: one section per seat, with its contracts in the header; `llamacpp/templates/` — chat templates it loads
 - `systemd/llamacpp-server.service` — systemd unit (optional install)

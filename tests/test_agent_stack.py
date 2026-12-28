@@ -23,6 +23,11 @@ case "$1 $2" in
   "container inspect") [ -n "$STUB_EXISTS" ] ;;
   "network inspect") echo "$STUB_NET" ;;
   "inspect -f") echo "$STUB_STATE" ;;
+  "exec -it")   # two terminals' clients, this one's and another's, and then maybe a dropped connection
+    env "$4" sleep 30 >/dev/null 2>&1 & echo "MINE $!" >> "$STUB_LOG"
+    AGENT_ATTACH=other sleep 30 >/dev/null 2>&1 & echo "OTHER $!" >> "$STUB_LOG"
+    [ -z "$STUB_DROP" ] || kill -HUP $PPID ;;
+  "exec agent-lfcbot") shift 2; exec "$@" ;;
   "compose -f") echo "ENV key=$LLAMACPP_API_KEY pw=${#OPENCODE_PASSWORD}" >> "$STUB_LOG" ;;
 esac
 '''
@@ -141,7 +146,7 @@ class Entrypoint(unittest.TestCase):
 
 
 class Script(unittest.TestCase):
-    def run_agent(self, *args, running="", exists="", net="true isolated false [invalid IP]", state="0 healthy"):
+    def run_agent(self, *args, running="", exists="", net="true isolated false [invalid IP]", state="0 healthy", drop=""):
         with tempfile.TemporaryDirectory() as d:
             stub, log = os.path.join(d, "docker"), os.path.join(d, "log")
             with open(stub, "w") as f:
@@ -149,7 +154,7 @@ class Script(unittest.TestCase):
             os.chmod(stub, 0o755)
             open(log, "w").close()
             env = dict(os.environ, DOCKER=stub, STUB_LOG=log, STUB_RUNNING=running, STUB_EXISTS=exists,
-                       STUB_NET=net, STUB_STATE=state, LLAMACPP_API_KEY="sekret")
+                       STUB_NET=net, STUB_STATE=state, STUB_DROP=drop, LLAMACPP_API_KEY="sekret")
             r = subprocess.run(["bash", os.path.join(ROOT, "server", "scripts", "agent.sh"), *args], env=env, capture_output=True, text=True)
             with open(log) as f:
                 return r.returncode, r.stderr, f.read().splitlines()
@@ -188,6 +193,15 @@ class Script(unittest.TestCase):
         rc, err, log = self.run_agent(*self.UP, state="1 starting")
         self.assertEqual((rc, log[-1]), (1, "stop agent-lfcbot agent-lfcbot-proxy"))
         self.assertIn("failed to start", err)
+
+    def test_a_terminal_that_goes_away_ends_only_its_own_opencode(self):
+        for drop, want in (("", 0), ("1", 129)):
+            rc, _, log = self.run_agent("attach", "lfcbot", drop=drop)
+            mine, other = (int(next(l for l in log if l.startswith(w)).split()[1]) for w in ("MINE", "OTHER"))
+            alive = [os.path.exists(f"/proc/{p}/environ") and b"sleep" in open(f"/proc/{p}/cmdline", "rb").read() for p in (mine, other)]
+            os.kill(other, 9)
+            self.assertEqual((rc, alive), (want, [False, True]))
+            self.assertRegex(log[0], r"^exec -it -e AGENT_ATTACH=[0-9a-f]{16} agent-lfcbot opencode --server http://127\.0\.0\.1:4096$")
 
     def test_bad_names_and_repos_are_refused(self):
         for args in (("up", "Bad Name", "https://github.com/o/r"), ("up", "ok", "git@github.com:o/r"), ("stop", "../x"), ("attach", "")):
