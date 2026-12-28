@@ -34,6 +34,8 @@ services:
     init: true
     depends_on: [proxy]
     networks: [agent-net]
+    # The host keeps a link-local IPv6 address on the bridge, isolated or not. The entrypoint refuses to run with IPv6 on.
+    sysctls: {net.ipv6.conf.all.disable_ipv6: "1", net.ipv6.conf.default.disable_ipv6: "1"}
     environment:
       AGENT_REPO: ${AGENT_REPO:?use server/scripts/agent.sh}
       LLAMACPP_API_KEY: ${LLAMACPP_API_KEY:?use server/scripts/agent.sh}

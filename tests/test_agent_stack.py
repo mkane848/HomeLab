@@ -21,7 +21,8 @@ echo "$*" >> "$STUB_LOG"
 case "$1 $2" in
   "ps --filter") echo "$STUB_RUNNING" ;;
   "container inspect") [ -n "$STUB_EXISTS" ] ;;
-  "network inspect") echo "$STUB_GATEWAY" ;;
+  "network inspect") echo "$STUB_NET" ;;
+  "inspect -f") echo "$STUB_STATE" ;;
   "compose -f") echo "ENV key=$LLAMACPP_API_KEY pw=${#OPENCODE_PASSWORD}" >> "$STUB_LOG" ;;
 esac
 '''
@@ -51,6 +52,7 @@ class Compose(unittest.TestCase):
         self.assertTrue(net["internal"])
         self.assertEqual(net["driver_opts"], {"com.docker.network.bridge.gateway_mode_ipv4": "isolated"})
         self.assertNotIn("extra_hosts", self.agent)
+        self.assertEqual(self.agent["sysctls"], {"net.ipv6.conf.all.disable_ipv6": "1", "net.ipv6.conf.default.disable_ipv6": "1"})
 
     def test_no_port_is_published(self):
         for s in (self.agent, self.proxy):
@@ -91,14 +93,55 @@ class Files(unittest.TestCase):
             self.assertEqual(mine[k], fleet[k])
         self.assertEqual(a["providers"][provider]["settings"]["apiKey"], "{env:LLAMACPP_API_KEY}")
 
-    def test_entrypoint(self):
-        t = read("server", "docker", "agent", "entrypoint.sh")
-        self.assertRegex(t, r"(?m)^git remote set-url --push origin https://push-disabled\.invalid/$")
-        self.assertRegex(t, r"(?m)^exec opencode serve --hostname 127\.0\.0\.1 ")
+
+class Entrypoint(unittest.TestCase):
+    """The real script with a stand-in opencode, on a source repo whose default branch is main."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.d = tmp.name
+        self.git("init", "-q", "-b", "main", "src", cwd=self.d)
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one", cwd=self.d + "/src")
+        for name, body in (("opencode", 'echo "serve $*"'), ("sleep", ":")):
+            with open(os.path.join(self.d, name), "w") as f:
+                f.write("#!/bin/bash\n" + body + "\n")
+            os.chmod(f.name, 0o755)
+        os.mkdir(self.d + "/work")
+
+    def git(self, *args, cwd=None):
+        return subprocess.run(["git", *args], cwd=cwd or self.d + "/work", capture_output=True, text=True, check=True).stdout.strip()
+
+    def start(self, if_inet6="1 01 80 10 80 lo\n"):
+        with open(self.d + "/if6", "w") as f:
+            f.write(if_inet6)
+        env = dict(os.environ, PATH=self.d + ":" + os.environ["PATH"], WORK=self.d + "/work", IF_INET6=self.d + "/if6",
+                   PROXY_HOST="127.0.0.1", AGENT_REPO="file://" + self.d + "/src")
+        return subprocess.run(["bash", os.path.join(AGENT, "entrypoint.sh")], env=env, capture_output=True, text=True)
+
+    def test_first_start_finishes_an_interrupted_one_and_blocks_pushes(self):
+        self.git("init", "-q", ".")   # what a clone that was cut off leaves
+        self.assertEqual(self.start().stdout, "serve serve --hostname 127.0.0.1 --port 4096\n")
+        self.assertEqual(self.git("branch", "--show-current"), "agent/start")
+        self.assertEqual(self.git("remote", "get-url", "--push", "origin"), "https://push-disabled.invalid/")
+
+    def test_a_later_start_keeps_the_work(self):
+        self.start()
+        self.git("checkout", "-q", "-b", "mine")
+        with open(self.d + "/work/new.txt", "w") as f:
+            f.write("x")
+        self.git("remote", "set-url", "--push", "origin", "https://example.com/")
+        self.assertEqual(self.start().returncode, 0)
+        self.assertEqual((self.git("branch", "--show-current"), self.git("status", "--short")), ("mine", "?? new.txt"))
+        self.assertEqual(self.git("remote", "get-url", "--push", "origin"), "https://push-disabled.invalid/")
+
+    def test_ipv6_stops_it(self):
+        r = self.start("1 01 80 10 80 lo\nfe80 02 40 20 80 eth0\n")
+        self.assertEqual((r.returncode, r.stdout, os.listdir(self.d + "/work")), (1, "", []))
 
 
 class Script(unittest.TestCase):
-    def run_agent(self, *args, running="", exists="", gateway=""):
+    def run_agent(self, *args, running="", exists="", net="true isolated false [invalid IP]", state="0 healthy"):
         with tempfile.TemporaryDirectory() as d:
             stub, log = os.path.join(d, "docker"), os.path.join(d, "log")
             with open(stub, "w") as f:
@@ -106,7 +149,7 @@ class Script(unittest.TestCase):
             os.chmod(stub, 0o755)
             open(log, "w").close()
             env = dict(os.environ, DOCKER=stub, STUB_LOG=log, STUB_RUNNING=running, STUB_EXISTS=exists,
-                       STUB_GATEWAY=gateway, LLAMACPP_API_KEY="sekret")
+                       STUB_NET=net, STUB_STATE=state, LLAMACPP_API_KEY="sekret")
             r = subprocess.run(["bash", os.path.join(ROOT, "server", "scripts", "agent.sh"), *args], env=env, capture_output=True, text=True)
             with open(log) as f:
                 return r.returncode, r.stderr, f.read().splitlines()
@@ -126,12 +169,25 @@ class Script(unittest.TestCase):
 
     def test_an_existing_agent_is_started_not_recreated(self):
         rc, _, log = self.run_agent(*self.UP, exists="1")
-        self.assertEqual((rc, log[-1]), (0, "start agent-lfcbot-proxy agent-lfcbot"))
+        self.assertEqual((rc, [l for l in log if l.startswith("compose")]), (0, []))
+        self.assertIn("start agent-lfcbot-proxy agent-lfcbot", log)
 
-    def test_a_network_that_is_not_isolated_stops_the_agent(self):
-        rc, err, log = self.run_agent(*self.UP, gateway="172.20.0.1")
+    def test_no_start_unless_the_network_is_isolated(self):
+        rc, _, log = self.run_agent(*self.UP, net="true isolated false []")
+        self.assertEqual(rc, 0)
+        self.assertIn("network inspect -f {{.Internal}} {{index .Options \"com.docker.network.bridge.gateway_mode_ipv4\"}} {{.EnableIPv6}} "
+                      "[{{range .IPAM.Config}}{{.Gateway}}{{end}}] agent-lfcbot_agent-net", log)
+        for net in ("true isolated false [172.20.0.1]", "true isolated false [invalid IP172.20.0.1]", "false isolated false [invalid IP]",
+                    "true  false [invalid IP]", "true isolated true [invalid IP]", ""):
+            for exists in ("", "1"):   # a new agent, and one that was stopped
+                rc, err, log = self.run_agent(*self.UP, net=net, exists=exists)
+                self.assertEqual((rc, [l for l in log if l.startswith("start")]), (1, []), net)
+                self.assertIn("not isolated", err)
+
+    def test_an_agent_that_keeps_failing_is_stopped(self):
+        rc, err, log = self.run_agent(*self.UP, state="1 starting")
         self.assertEqual((rc, log[-1]), (1, "stop agent-lfcbot agent-lfcbot-proxy"))
-        self.assertIn("not isolated", err)
+        self.assertIn("failed to start", err)
 
     def test_bad_names_and_repos_are_refused(self):
         for args in (("up", "Bad Name", "https://github.com/o/r"), ("up", "ok", "git@github.com:o/r"), ("stop", "../x"), ("attach", "")):

@@ -77,7 +77,9 @@ is `bash`, and `edit` and `shell` are allowed without asking, because the contai
 
 **`internal` was not enough.** A container on an internal network could still open a port of its own host through the
 bridge's gateway address (tried 2026-12-28), which here means the household's ports. The agent's network is also in Docker's
-`isolated` gateway mode, which gives the bridge no address. `agent.sh up` stops the agent if the network has a gateway.
+`isolated` gateway mode, which gives the bridge no IPv4 address. `agent.sh up` checks this before every start and starts
+nothing if it doesn't hold. The bridge still has a link-local IPv6 address, so the container runs with IPv6 off and its
+entrypoint refuses to start with an IPv6 address.
 
 **What goes in, and how:**
 
@@ -160,7 +162,9 @@ Each PR stays under about 400 changed lines. Each install, deploy or restart wai
 ## Not checked yet
 
 Tried in a cloud session with the real OpenCode 2.5.1 and a stand-in engine: model requests go through the proxy, a turn
-finishes after its client is killed, and stop then start keeps the session and uncommitted files. Still open:
+finishes after its client is killed, and stop then start keeps the session and uncommitted files. The first install on the
+server (2026-12-28, Docker 29.1.3) built the images, then stopped itself: Docker prints a missing gateway as `invalid IP`,
+which the check took for an address. Fixed; the second install hasn't run. Still open:
 
 - All of that on the server, with the real engine, and the Alpine proxy image (the session used another squid image).
 - What an OpenCode server uses by itself, beside the tools. The test's container ran the tools only.
