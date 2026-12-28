@@ -305,6 +305,9 @@ Read for [agent-containers.md](agent-containers.md) on 2026-12-28.
 |---|---|---|
 | opencode-v2-web | OpenCode docs, "Web" — `opencode serve` in Docker, sessions kept by mounting the data folder, `OPENCODE_PASSWORD`, `opencode --server <url>`, `pair --remote` through a relay | <https://opencode.ai/v2/docs/web> |
 | claude-code-remote-control | Claude Code docs, "Remote Control" — outbound HTTPS only; needs a claude.ai sign-in, not a `setup-token` token; a stopped server's sessions return for about four hours; it exits after about 10 minutes without network | <https://code.claude.com/docs/en/remote-control> |
+| claude-code-desktop-ssh | Claude Code docs, "SSH sessions" — the Desktop app runs Claude Code on another machine over ssh, installs it in `~/.claude/remote` (about 1 GB) and signs it in; a taken-over machine can act as the owner | <https://code.claude.com/docs/en/desktop-ssh> |
+| claude-code-desktop-ssh-container | Claude Code docs, "Troubleshoot SSH sessions" — into a container with no published port through `ProxyCommand ssh <host> docker exec -i <container> /usr/sbin/sshd -i`; Windows needs OpenSSH 9.4 and not the Store app | <https://code.claude.com/docs/en/desktop-ssh-troubleshooting> |
+| claude-code-network-config | Claude Code docs, "Enterprise network configuration" — the hosts Claude Code needs: `api.anthropic.com`, `claude.ai`, `platform.claude.com`, and `downloads.claude.ai` for native installs | <https://code.claude.com/docs/en/network-config> |
 | claude-code-devcontainer | Claude Code docs, "Development containers" — a malicious project can exfiltrate what the container holds, credentials included; prefer repository-scoped tokens | <https://code.claude.com/docs/en/devcontainer> |
 
 ## Another page to cite from

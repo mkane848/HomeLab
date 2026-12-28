@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **server: a Claude Code workspace beside the OpenCode one (2026-12-28; not deployed).** `agent.sh claude ...` runs
+  `claude-<project>`: the agent container's network and limits, its own checkout and home, and Anthropic's hosts on the
+  allowlist instead of the engine. The Claude app on the desktop works in it over ssh with no port opened. It shares the
+  one-agent-at-a-time limit. Step 4 of `docs/agent-containers.md`.
 - **server: closing a terminal ends its OpenCode screen (2026-12-28).** A dropped ssh left it running in the agent's
   container. `agent.sh attach` now ends its own and leaves the agent and other terminals alone. LFCbot's container is
   installed on the server; `docs/agent-containers.md` has the results.
