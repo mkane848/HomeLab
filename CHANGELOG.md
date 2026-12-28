@@ -7,10 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **docs: a plan for everyday coding agents in containers on node3, off the desktop (2026-12-28; nothing built).**
-  `docs/agent-containers.md` compares the server and node3 as the host, and covers what goes into the container, how a
+- **docs: a plan for everyday coding agents in containers, off the desktop (2026-12-28; nothing built).**
+  `docs/agent-containers.md` compares the server and node3 as the host, sets a test on the server that decides between
+  them (its rule fixed before the run), and covers what goes into the container, how a
   session is started and resumed, what happens when a game starts, the first trial and the steps. `docs/plan.md` lists
-  it after containerised runs, which share its first step.
+  it after containerised runs.
 - **docs: the Qwen4 comparison is recorded and closed; qwen3.6 stays the coding seat (2026-12-26).**
   `docs/qwen4-comparison.md` has the method, the settings of all three runs, the results and what they do not show;
   verdict rows are in `tests/results/qwen4-comparison/runs.tsv`. Milestone step 8 leaves `docs/plan.md`. No deployed

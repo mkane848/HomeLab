@@ -7,12 +7,13 @@ containers, so that they stop working on the desktop. [container-runs.md](contai
 
 ## In short
 
-- **Host: node3.** Agents there use `qwen3.6` on the server, over the LAN, as the harness already does.
+- **Host: the server or node3, settled by a test on the server first** (owner, 2026-12-28; "The server test"). On the
+  evidence so far it is node3, and the sections below are written for node3. Either way agents use `qwen3.6` on the server.
 - **One long-lived container per project.** The checkout and the agent's sessions are in Docker volumes, so stopping the
   container loses neither.
 - **One secret inside: the engine key.** No GitHub login, ssh key or `.env` in the first trial.
 - **The desktop or phone is only a terminal,** over ssh. No new port is opened.
-- **A game on node3 wins:** the agent stops, the memory is freed, and the work resumes later.
+- **On node3, a game wins:** the agent stops, the memory is freed, and the work resumes later.
 - **First trial:** one small LFCbot change, started by hand.
 
 ## Which machine
@@ -26,17 +27,43 @@ containers, so that they stop working on the desktop. [container-runs.md](contai
 | Docker | Running; Linux, so nothing to port | Not recorded as installed; Docker Desktop was decided on 2026-11-24 |
 | Also there | The household chat and tracker | Nothing always-on but its llama-server |
 
-**node3, because of the second row.** `qwen3.6` keeps a little under half its weights in system RAM, so the server's CPU sets its
-speed. The numbers are in [target-setup.md](target-setup.md) → "Machine roles", with rows in
+**The second row points to node3.** `qwen3.6` keeps a little under half its weights in system RAM, so the server's CPU
+sets its speed. The numbers are in [target-setup.md](target-setup.md) → "Machine roles", with rows in
 `tests/results/bench-speed-contention.tsv`. That page already sets the rule: no other CPU work on the server while
 `qwen3.6` is seated.
 
 **How far that evidence goes.** It is one run per condition, on Ollama, with `yes` processes as the load. A single agent
 mostly alternates between waiting for the model and running tools, so it would overlap less than the test did. A second
-agent, a background command or the household chat brings the overlap back. The server is therefore a possible *overflow*
-host, after step 6 below measures it, and not the first choice.
+agent, a background command or the household chat brings the overlap back. The server also needs no new install, is always
+on, and never stops for a game. So it is measured with real work before Docker Desktop goes on node3.
 
 **The desktop** has Docker and is the fallback only when the owner picks it for a session.
+
+## The server test
+
+**Question:** how much does real tool work, in a container with a CPU limit, slow `qwen3.6` on the server?
+
+- **Load:** LFCbot's test suite (`vitest`) and `tsc`, repeated without a pause in one `dev-base:1` container on the server
+  (4 GB of memory), after an `npm ci`. No agent and no secret inside.
+- **Conditions:** no load; 2 CPUs; 4 CPUs; 2 CPUs at the lowest priority (`--cpu-shares 2`). Three rounds, each running
+  all four, so a drift during the test does not land on one condition.
+- **Measure:** `tests/bench-speed.ps1` against the server, from node3, at 3,000 and 30,000 tokens, one label per condition,
+  into its own TSV through `-ResultsFile`. Also the time the suite takes with and without the model generating.
+- **When:** only while the server is idle: no coding request, household chat or render. Nothing is restarted and no setting
+  changes. The container and its volume are removed afterwards; the image stays only if the server is picked.
+
+This is the worst case, because the load never pauses. The rule is proposed here, before the run, on the median decode speed of the
+best 2-CPU condition against no load:
+
+| Decode falls by | Host |
+|---|---|
+| 15% or less | The server |
+| 15 to 40% | The owner's call, with the numbers: one agent overlaps far less than this load does |
+| More than 40% | node3 |
+
+**If the server is picked,** the container design below stays the same and these parts change: no Docker Desktop, no
+`.wslconfig` and no game steps; the command goes to `ssh server`; the CPU limit is the one that passed. Its containers would
+sit beside the household services, so the proxy's allowlist has to keep them out of reach.
 
 ## The container
 
@@ -127,13 +154,13 @@ Each PR stays under about 400 changed lines. Each install, deploy or restart wai
 
 | # | Step | Who |
 |---|---|---|
-| 0 | Docker Desktop on node3, including accepting its terms, and `.wslconfig`. The same step 0 as [container-runs.md](container-runs.md), so it serves both | owner |
-| 1 | PR: the compose file, proxy allowlist, OpenCode config and guard, in `node3/docker/agent/` | agent |
-| 2 | Build the image on node3 and run the first trial | agent, with the owner's yes |
-| 3 | PR: the game watcher and its guard, before any unattended use | agent |
-| 4 | Branch pushes: one credential per repo | owner |
-| 5 | Claude Code's container, and its sign-in | agent; the owner signs in |
-| 6 | Measure the server as overflow: `vitest` and `tsc` in a container limited to 2, then 4 CPUs, while `qwen3.6` decodes. Only when the server is idle | agent, with the owner's yes |
+| 0 | The server test: build `dev-base:1` there, run it, record the rows and the pick here | agent, with the owner's yes |
+| 1 | Only if node3 is picked: Docker Desktop there, including accepting its terms, and `.wslconfig`. It is also step 0 of [container-runs.md](container-runs.md), which needs it whichever host is picked here | owner |
+| 2 | PR: the compose file, proxy allowlist, OpenCode config and guard, in the picked host's `docker/` folder | agent |
+| 3 | Build the image on the picked host and run the first trial | agent, with the owner's yes |
+| 4 | Only if node3 is picked: a PR with the game watcher and its guard, before any unattended use | agent |
+| 5 | Branch pushes: one credential per repo | owner |
+| 6 | Claude Code's container, and its sign-in | agent; the owner signs in |
 
 ## Not checked yet
 

@@ -45,9 +45,10 @@ Everything below serves that; nothing outside it starts first. qwen3.6 is the se
    owner's (Docker Desktop on node3). **Step 1 built 2026-11-28, on the owner's go ahead of the pilot; merged 2026-11-28 (#277).** Next:
    its dry run on a real task on the desktop (owner), which settles the volume against the bind mount. Steps 2 to 4 wait
    on it.
-3. **Everyday agents in containers on node3** (owner and agent). Planned 2026-12-28, nothing built:
-   [agent-containers.md](agent-containers.md). It shares item 2's step 0 (Docker Desktop on node3) and does not wait on
-   item 2's steps 2 to 4. The current milestone still comes first unless the owner moves this up.
+3. **Everyday agents in containers, off the desktop** (owner and agent). Planned 2026-12-28, nothing built:
+   [agent-containers.md](agent-containers.md). First, a test on the server decides between it and node3 as the host. If
+   node3, it shares item 2's step 0 (Docker Desktop there). It does not wait on item 2's steps 2 to 4. The current
+   milestone still comes first unless the owner moves this up.
 4. **A planner-free run with the owner's edit of a local done list** (owner and agent).
    [planner-tests-experiment.md](planner-tests-experiment.md) → "Not tested yet".
 5. **Check each planner set before use** (agent): it must load, the runner must find it, and it must fail on the base.
