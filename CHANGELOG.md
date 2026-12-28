@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **server: closing a terminal ends its OpenCode screen (2026-12-28).** A dropped ssh left it running in the agent's
+  container. `agent.sh attach` now ends its own and leaves the agent and other terminals alone. LFCbot's container is
+  installed on the server; `docs/agent-containers.md` has the results.
 - **server: the everyday agent container's files (2026-12-28; not deployed).** `server/docker/agent/` (compose, proxy
   allowlist, OpenCode config) and `server/scripts/agent.sh`, step 1 of `docs/agent-containers.md`. The agent's network is
   internal and isolated, because `internal` alone let a container reach its host's ports. `tests/test_agent_stack.py`

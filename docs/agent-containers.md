@@ -1,6 +1,6 @@
 # Everyday coding agents in containers: plan
 
-Written 2026-12-28. **The files are written (step 1); nothing runs on the server yet.** The owner wants coding
+Written 2026-12-28. **LFCbot's agent container runs on the server; its first trial is next.** The owner wants coding
 agents to develop in containers, so that they stop working on the desktop. [container-runs.md](container-runs.md) is the
 sibling design for *test-harness* runs; this page covers day-to-day work and reuses its parts. Today `/devcontainer` and
 `/sandbox` (`opencode/commands/`) run single commands in a container on the desktop, while the agent itself runs there too.
@@ -154,8 +154,8 @@ Each PR stays under about 400 changed lines. Each install, deploy or restart wai
 | # | Step | Who |
 |---|---|---|
 | 0 | **Done 2026-12-28:** the server test, which built `dev-base:1` on the server | agent |
-| 1 | **Written 2026-12-28:** `server/docker/agent/`, `server/scripts/agent.sh` and their tests | agent |
-| 2 | Build the image on the server and run the first trial | agent, with the owner's yes |
+| 1 | **Done 2026-12-28:** `server/docker/agent/`, `server/scripts/agent.sh` and their tests | agent |
+| 2 | **Installed 2026-12-28.** Next, the first trial | agent, with the owner's yes |
 | 3 | Branch pushes: one credential per repo | owner |
 | 4 | Claude Code's container, and its sign-in | agent; the owner signs in |
 
@@ -164,8 +164,16 @@ Each PR stays under about 400 changed lines. Each install, deploy or restart wai
 Tried in a cloud session with the real OpenCode 2.5.1 and a stand-in engine: model requests go through the proxy, a turn
 finishes after its client is killed, and stop then start keeps the session and uncommitted files. The first install on the
 server (2026-12-28, Docker 29.1.3) built the images, then stopped itself: Docker prints a missing gateway as `invalid IP`,
-which the check took for an address. Fixed; the second install hasn't run. Still open:
+which the check took for an address. The second install, the same day, passed:
 
-- All of that on the server, with the real engine, and the Alpine proxy image (the session used another squid image).
+- from inside, the proxy refused `example.com` and the engine's `/models`, and the server's ports 22, 3000, 8090 and 9283,
+  node3, and the bridge's IPv6 address were unreachable;
+- `npm ci` 5 s, `tsc` 4 s, 1,068 LFCbot tests in 83 s; `qwen3.6` answered; the session survived a stop and start;
+- with OpenCode open and idle, the agent used 266 MiB and the proxy 8 MiB.
+
+**A dropped ssh left its OpenCode screen running in the container,** because Docker doesn't end an `exec`'d process with its
+terminal. `agent.sh attach` now ends its own when the terminal goes away; the agent's work is in the server process and goes
+on. A connection that dies without closing is noticed only when sshd gives up on it. Still open:
+
 - What an OpenCode server uses by itself, beside the tools. The test's container ran the tools only.
 - Two agents at once, and an agent beside the household chat.
