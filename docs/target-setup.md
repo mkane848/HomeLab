@@ -142,7 +142,9 @@ unrelated busy threads beside it, decode fell from 70 / 69 / 62 tok/s to 27 / 25
 −64%); with 8 busy threads, to 20 / 23 / 20 (−67 to −71%). Prefill, which runs on the GPU, did not move (within 5%).
 The load was `yes` processes, one core each; a real `vitest` or `tsc` also takes memory bandwidth, so this is a floor
 on the damage, from one rep per condition (`tests/results/bench-speed-contention.tsv`). It is why the harness's tools
-run on the desktop or node3, never on the server.
+run on the desktop or node3, never on the server. **One exception, measured 2026-12-28:** a container limited to 2 CPUs at
+low priority cost `qwen3.6` 2 to 4%, so everyday agents are planned there ([agent-containers.md](agent-containers.md)).
+The rule stands for unlimited work and for the harness.
 
 **Between the desktop and node3, either will do (measured 2026-10-21).** The 15-task round with its tools on node3 scored
 12 of 15 against the desktop's 47 of 60, so the run host does not change the results. On these short test suites node3's

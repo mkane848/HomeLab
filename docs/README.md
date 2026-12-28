@@ -18,7 +18,7 @@ One homelab: a server and two PCs running local LLMs, driven from OpenCode (dail
 | [model-architecture.md](model-architecture.md) | Which models run where (partly stale; see its banner) |
 | [target-setup.md](target-setup.md) | The planned end state: roles and milestones |
 | [server-recovery-cpu-led.md](server-recovery-cpu-led.md) | Live log of a BIOS-flash recovery |
-| [agent-containers.md](agent-containers.md) | Plan: everyday coding agents in containers, off the desktop; a test on the server picks the host (nothing built yet) |
+| [agent-containers.md](agent-containers.md) | Plan: everyday coding agents in containers on the server, off the desktop, and the test that picked the server (not built yet) |
 | [unattended-window.md](unattended-window.md) | A testing window with no one there: the server's script, node3's runner, the morning report |
 | [CONTRIBUTING.md](../CONTRIBUTING.md), [owner-setup.md](owner-setup.md) | How to contribute; owner-only repo settings |
 

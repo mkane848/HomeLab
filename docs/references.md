@@ -306,8 +306,6 @@ Read for [agent-containers.md](agent-containers.md) on 2026-12-28.
 | opencode-v2-web | OpenCode docs, "Web" — `opencode serve` in Docker, sessions kept by mounting the data folder, `OPENCODE_PASSWORD`, `opencode --server <url>`, `pair --remote` through a relay | <https://opencode.ai/v2/docs/web> |
 | claude-code-remote-control | Claude Code docs, "Remote Control" — outbound HTTPS only; needs a claude.ai sign-in, not a `setup-token` token; a stopped server's sessions return for about four hours; it exits after about 10 minutes without network | <https://code.claude.com/docs/en/remote-control> |
 | claude-code-devcontainer | Claude Code docs, "Development containers" — a malicious project can exfiltrate what the container holds, credentials included; prefer repository-scoped tokens | <https://code.claude.com/docs/en/devcontainer> |
-| docker-resource-saver | Docker docs, "Docker Desktop's Resource Saver mode" — on WSL it does not reduce Docker's memory use | <https://docs.docker.com/desktop/use-desktop/resource-saver/> |
-| wsl-config | Microsoft Learn, "Advanced settings configuration in WSL" — `memory` defaults to 50% of the machine's RAM | <https://learn.microsoft.com/en-us/windows/wsl/wsl-config> |
 
 ## Another page to cite from
 
