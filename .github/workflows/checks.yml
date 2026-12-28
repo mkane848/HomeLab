@@ -63,7 +63,7 @@ jobs:
           shellcheck -S error server/scripts/*.sh server/household/*.sh \
             profiles/*.sh profiles/parked/*.sh tests/*.sh .claude/hooks/*.sh make-executable.sh
 
-      - name: Python unit tests (llamacpp_check, config drift, planner checkpoint, grocy import, chat tool, chat push, household backup, model-ports firewall)
+      - name: Python unit tests (llamacpp_check, config drift, planner checkpoint, grocy import, chat tool, chat push, household backup, model-ports firewall, agent stack)
         run: |
           python3 -m unittest -v tests/test_llamacpp_check.py
           python3 -m unittest -v tests/test_grocy_import.py
@@ -76,6 +76,7 @@ jobs:
           python3 -m unittest -v tests/test_homies_live_check.py
           python3 -m unittest -v tests/test_household_backup.py
           python3 -m unittest -v tests/test_model_ports_firewall.py
+          python3 -m unittest -v tests/test_agent_stack.py
           python3 -I tests/test_planner_done.py
           python3 -I tests/test_config_drift.py
 

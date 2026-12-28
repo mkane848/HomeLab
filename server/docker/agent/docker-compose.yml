@@ -1,0 +1,86 @@
+# One project's coding agent and the proxy that is its only way out (docs/agent-containers.md).
+# Run it through server/scripts/agent.sh, which sets every variable below and keeps the key off the command line.
+#
+#   agent-net   internal AND isolated: no route out, and no address of this server on it. `internal` alone still lets a
+#               container reach the host's own ports (the household's, ssh) through the bridge's gateway address.
+#   egress      the proxy's way out. Only the proxy is on it.
+name: agent-${AGENT_PROJECT:?use server/scripts/agent.sh}
+
+services:
+  proxy:
+    build:
+      context: .
+      dockerfile: ../../../desktop/docker/planner/proxy.dockerfile
+    image: agent-proxy:1
+    container_name: agent-${AGENT_PROJECT}-proxy
+    restart: unless-stopped
+    networks: [agent-net, egress]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    read_only: true
+    tmpfs: [/var/run/squid, /var/cache/squid, /tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+
+  agent:
+    build:
+      context: .
+      dockerfile: agent.dockerfile
+    image: agent:1
+    container_name: agent-${AGENT_PROJECT}
+    labels: ["homelab.agent=${AGENT_PROJECT}"]
+    restart: unless-stopped
+    init: true
+    depends_on: [proxy]
+    networks: [agent-net]
+    environment:
+      AGENT_REPO: ${AGENT_REPO:?use server/scripts/agent.sh}
+      LLAMACPP_API_KEY: ${LLAMACPP_API_KEY:?use server/scripts/agent.sh}
+      OPENCODE_PASSWORD: ${OPENCODE_PASSWORD:?use server/scripts/agent.sh}
+      OPENCODE_CONFIG: /etc/agent/opencode.jsonc
+      XDG_DATA_HOME: /state/data
+      XDG_STATE_HOME: /state/state
+      HTTP_PROXY: http://proxy:3128
+      HTTPS_PROXY: http://proxy:3128
+      http_proxy: http://proxy:3128
+      https_proxy: http://proxy:3128
+      NO_PROXY: 127.0.0.1,localhost
+      no_proxy: 127.0.0.1,localhost
+      GIT_TERMINAL_PROMPT: "0"
+      GIT_AUTHOR_NAME: agent-${AGENT_PROJECT}
+      GIT_AUTHOR_EMAIL: agent@localhost
+      GIT_COMMITTER_NAME: agent-${AGENT_PROJECT}
+      GIT_COMMITTER_EMAIL: agent@localhost
+    volumes:
+      - work:/work
+      - state:/state
+      - cache:/cache
+      - ./opencode.jsonc:/etc/agent/opencode.jsonc:ro
+      - ../../../opencode/plugins/read-budget:/etc/agent/read-budget:ro
+    # The limits of the 2026-12-28 server test, which cost qwen3.6 2 to 4%.
+    cpus: 2
+    cpu_shares: 2
+    mem_limit: 4g
+    pids_limit: 1024
+    read_only: true
+    tmpfs: ["/tmp:exec,size=2g", "/home/attempt:exec,size=512m,uid=1001,gid=1001"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -u \"opencode:$$OPENCODE_PASSWORD\" http://127.0.0.1:4096/api/info >/dev/null"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+
+networks:
+  agent-net:
+    internal: true
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  egress:
+
+volumes:
+  work:
+  state:
+  cache:
