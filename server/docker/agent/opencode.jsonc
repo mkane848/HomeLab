@@ -1,0 +1,33 @@
+{
+  // OpenCode inside the agent container (docs/agent-containers.md). The model entry and its limits match
+  // opencode/global/opencode.jsonc (tests/test_agent_stack.py compares them).
+  "$schema": "https://opencode.ai/config.json",
+  "model": "llamacpp-server/qwen3.6:35b-a3b-coding",
+  "update": "disable",
+  "shell": "bash",
+  "plugins": ["file:///etc/agent/read-budget"],
+  "tool_output": { "max_bytes": 16384 },
+  "providers": {
+    "llamacpp-server": {
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "models": {
+        "qwen3.6:35b-a3b-coding": {
+          "name": "Qwen3.6 35B-A3B Coding (Server)",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "cost": { "input": 0, "output": 0, "cache": { "read": 0, "write": 0 } },
+          "limit": { "context": 65536, "output": 16384 }
+        }
+      },
+      "settings": {
+        "baseURL": "http://host.docker.internal:8090/v1",
+        "apiKey": "{env:LLAMACPP_API_KEY}"
+      }
+    }
+  },
+  // Allowed without asking: the container is the boundary.
+  "permissions": [
+    { "action": "edit", "resource": "*", "effect": "allow" },
+    { "action": "shell", "resource": "*", "effect": "allow" },
+    { "action": "external_directory", "resource": "*", "effect": "allow" }
+  ]
+}

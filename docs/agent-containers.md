@@ -1,6 +1,6 @@
 # Everyday coding agents in containers: plan
 
-Written 2026-12-28. **A plan: the setup is not built.** The host test has run; nothing else has. The owner wants coding
+Written 2026-12-28. **The files are written (step 1); nothing runs on the server yet.** The owner wants coding
 agents to develop in containers, so that they stop working on the desktop. [container-runs.md](container-runs.md) is the
 sibling design for *test-harness* runs; this page covers day-to-day work and reuses its parts. Today `/devcontainer` and
 `/sandbox` (`opencode/commands/`) run single commands in a container on the desktop, while the agent itself runs there too.
@@ -53,9 +53,10 @@ picks node3, and between them it is the owner's call. The worst fall was 4.4%, s
 - It does not say why October's loss was so much larger. The engine (Ollama then), the seat's settings and the load (`yes`,
   with no CPU limit) all differed. **October's rule still holds for work with no limit, and for the test harness.**
 - One project and one container. Two at once were not measured.
-- *Pending:* how long the suite takes while the model generates, and the raw rows for `tests/results/`.
+- The raw rows are still on the desktop, not in `tests/results/`.
 
-**The price is slower tests:** the suite takes 82 s on 2 CPUs against 29 s on 4. 4 CPUs also stayed inside 15%, just, so
+**The price is slower tests:** the suite takes 82 s on 2 CPUs against 29 s on 4, and 101 s against 34 s while the model
+generates (2 to 3 runs each). 4 CPUs also stayed inside 15%, just, so
 the limit can be raised for a session if the suite's time hurts more than the model's.
 
 ## The container
@@ -67,12 +68,18 @@ It reuses these parts of [container-runs.md](container-runs.md), step 1 of which
 | Image | `desktop/docker/attempt/attempt.dockerfile`: `dev-base:1`, OpenCode 2.5.1, ripgrep, corepack, uid 1001 | none for Node projects |
 | Limits | `--memory`, `--cpus`, `--pids-limit 1024`, `--cap-drop ALL`, `no-new-privileges`, read-only root | 4 GB, 2 CPUs and `--cpu-shares 2`, as tested |
 | Checkout | a Docker volume | kept between sessions, with a normal branch and remote |
-| Network | an internal network whose only exit is the squid proxy | one allowlist: the engine, the npm registry, `nodejs.org`, `github.com` |
+| Network | an internal network whose only exit is the squid proxy | also `isolated` (below); one allowlist: the engine, the npm registry, `nodejs.org`, `github.com` |
 | Lifetime | labels, for clean-up | long-lived, so OpenCode's data folder is a volume too |
 
 OpenCode documents this shape: `opencode serve` in a container, with the data folder mounted so that sessions survive
 ([OpenCode, "Web"](https://opencode.ai/v2/docs/web)). Two settings differ from `opencode/global/opencode.jsonc`: `shell`
 is `bash`, and `edit` and `shell` are allowed without asking, because the container is the boundary.
+
+**`internal` was not enough.** A container on an internal network could still open a port of its own host through the
+bridge's gateway address (tried 2026-12-28), which here means the household's ports. The agent's network is also in Docker's
+`isolated` gateway mode, which gives the bridge no IPv4 address. `agent.sh up` checks this before every start and starts
+nothing if it doesn't hold. The bridge still has a link-local IPv6 address, so the container runs with IPv6 off and its
+entrypoint refuses to start with an IPv6 address.
 
 **What goes in, and how:**
 
@@ -94,10 +101,11 @@ can push branches but not `main`.
 ## Start, watch, resume
 
 The container's main process is `opencode serve`, listening only inside the container, with a random `OPENCODE_PASSWORD`
-in the container's environment that the client reads too. The same command starts, watches and resumes a session:
+in the container's environment that the client reads too. The same command starts, watches and resumes a session
+(`agent.sh` also has `build`, `up`, `stop`, `remove` and `status`; none of them deletes a volume):
 
 ```bash
-ssh -t server docker exec -it agent-lfcbot opencode --server http://127.0.0.1:4096
+ssh -t server HomeLab/server/scripts/agent.sh attach lfcbot
 ```
 
 - **Desktop:** in WezTerm, with the ssh access that exists today.
@@ -146,15 +154,18 @@ Each PR stays under about 400 changed lines. Each install, deploy or restart wai
 | # | Step | Who |
 |---|---|---|
 | 0 | **Done 2026-12-28:** the server test, which built `dev-base:1` on the server | agent |
-| 1 | PR: the compose file, proxy allowlist, OpenCode config and guard, in `server/docker/agent/` | agent |
+| 1 | **Written 2026-12-28:** `server/docker/agent/`, `server/scripts/agent.sh` and their tests | agent |
 | 2 | Build the image on the server and run the first trial | agent, with the owner's yes |
 | 3 | Branch pushes: one credential per repo | owner |
 | 4 | Claude Code's container, and its sign-in | agent; the owner signs in |
 
 ## Not checked yet
 
-- Whether OpenCode sends its plain-HTTP model requests through the proxy (container-runs.md assumes the same).
-- Whether a session keeps working with no terminal attached. OpenCode's pages describe separate servers and clients but
-  don't say; trial check 3 answers it.
+Tried in a cloud session with the real OpenCode 2.5.1 and a stand-in engine: model requests go through the proxy, a turn
+finishes after its client is killed, and stop then start keeps the session and uncommitted files. The first install on the
+server (2026-12-28, Docker 29.1.3) built the images, then stopped itself: Docker prints a missing gateway as `invalid IP`,
+which the check took for an address. Fixed; the second install hasn't run. Still open:
+
+- All of that on the server, with the real engine, and the Alpine proxy image (the session used another squid image).
 - What an OpenCode server uses by itself, beside the tools. The test's container ran the tools only.
 - Two agents at once, and an agent beside the household chat.

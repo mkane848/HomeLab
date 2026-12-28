@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **server: the everyday agent container's files (2026-12-28; not deployed).** `server/docker/agent/` (compose, proxy
+  allowlist, OpenCode config) and `server/scripts/agent.sh`, step 1 of `docs/agent-containers.md`. The agent's network is
+  internal and isolated, because `internal` alone let a container reach its host's ports. `tests/test_agent_stack.py`
+  runs in CI.
 - **docs: a plan for everyday coding agents in containers on the server, off the desktop (2026-12-28; not built).**
   `docs/agent-containers.md` records the test that picked the server over node3: LFCbot's suite and `tsc`, looped in a
   2-CPU, low-priority container, cut `qwen3.6`'s decode by 4.4% at 3,000 tokens and 2.4% at 30,000 (4 CPUs: 8.7% and
