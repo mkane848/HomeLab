@@ -297,6 +297,16 @@ step 6 is what proves them.
 | llamacpp-server-models | llama.cpp, `tools/server/server-models.cpp` — router mode removes `LLAMA_API_KEY` and `LLAMA_ARG_API_KEY_FILE` from each child's preset; the router checks the key | <https://github.com/ggml-org/llama.cpp/blob/master/tools/server/server-models.cpp> |
 | openwebui-config | Open WebUI, `backend/open_webui/config.py` — `openai.api_keys` is in `DEFAULT_CONFIG`, so with persistent config on (the default) the environment seeds a new install and the database keeps the value after | <https://github.com/open-webui/open-webui/blob/main/backend/open_webui/config.py> |
 
+## Agents in containers (2026-12-28)
+
+Read for [agent-containers.md](agent-containers.md) on 2026-12-28.
+
+| ID | Source | URL |
+|---|---|---|
+| opencode-v2-web | OpenCode docs, "Web" — `opencode serve` in Docker, sessions kept by mounting the data folder, `OPENCODE_PASSWORD`, `opencode --server <url>`, `pair --remote` through a relay | <https://opencode.ai/v2/docs/web> |
+| claude-code-remote-control | Claude Code docs, "Remote Control" — outbound HTTPS only; needs a claude.ai sign-in, not a `setup-token` token; a stopped server's sessions return for about four hours; it exits after about 10 minutes without network | <https://code.claude.com/docs/en/remote-control> |
+| claude-code-devcontainer | Claude Code docs, "Development containers" — a malicious project can exfiltrate what the container holds, credentials included; prefer repository-scoped tokens | <https://code.claude.com/docs/en/devcontainer> |
+
 ## Another page to cite from
 
 If a source is new and not yet here, add a row in the matching table. If a

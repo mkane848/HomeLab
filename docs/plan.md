@@ -45,9 +45,12 @@ Everything below serves that; nothing outside it starts first. qwen3.6 is the se
    owner's (Docker Desktop on node3). **Step 1 built 2026-11-28, on the owner's go ahead of the pilot; merged 2026-11-28 (#277).** Next:
    its dry run on a real task on the desktop (owner), which settles the volume against the bind mount. Steps 2 to 4 wait
    on it.
-3. **A planner-free run with the owner's edit of a local done list** (owner and agent).
+3. **Everyday agents in containers, off the desktop** (owner and agent). Planned 2026-12-28, not built:
+   [agent-containers.md](agent-containers.md). The host is the server, picked by a test on 2026-12-28, so it waits on
+   nothing in item 2. The current milestone still comes first unless the owner moves this up.
+4. **A planner-free run with the owner's edit of a local done list** (owner and agent).
    [planner-tests-experiment.md](planner-tests-experiment.md) → "Not tested yet".
-4. **Check each planner set before use** (agent): it must load, the runner must find it, and it must fail on the base.
+5. **Check each planner set before use** (agent): it must load, the runner must find it, and it must fail on the base.
    **Built 2026-11-27, merged 2026-11-28 (#275); not yet run live.** Next: a planner round with `run-planner-local.ps1 -CheckManifest`
    (owner, on the desktop). [planner-tests-experiment.md](planner-tests-experiment.md) → "Checking a set before use";
    [roadmap → Next up (2026-11-07)](roadmap.md#next-up-2026-11-07), item 2.

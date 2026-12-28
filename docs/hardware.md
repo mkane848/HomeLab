@@ -96,7 +96,9 @@ holds at 16, which did not load at that batch.
 **Hardware is not the only gap.** The server has no OpenCode client, and the harness is PowerShell with Windows-specific
 parts (scheduled tasks, the game yield), so running it on the server means porting and checking it on Linux. That has not
 been tried. The cheap first measurement is to run a task's `vitest` and `tsc` on the server while the model decodes, which
-shows how much the tools slow the model down, and the other way round, before spending on anything.
+shows how much the tools slow the model down, and the other way round, before spending on anything. **Done 2026-12-28 for
+the first half:** LFCbot's suite and `tsc` cost `qwen3.6` 2 to 4% in a 2-CPU, low-priority container and 9 to 15% on 4
+CPUs ([agent-containers.md](agent-containers.md) → "The server test").
 
 ## VRAM budget (approx, Q4_K_M)
 

@@ -4,7 +4,7 @@ Written 2026-11-24. The owner decided on 2026-11-11 to containerise the runs: wr
 built after it, and the start of a new era ([audit-2026-11-09.md](audit-2026-11-09.md), finding 2;
 [roadmap.md](roadmap.md) → "Open after the 2026-11-09 audit"). **On 2026-11-28 the owner said go for step 1 ahead of
 the pilot**: the image and a dry run, no model ("Building it", step 1, below). The harness itself is unchanged; steps 2
-to 4 still wait.
+to 4 still wait. Day-to-day agent work in containers is a separate plan: [agent-containers.md](agent-containers.md).
 
 ## The problem: today an attempt runs on the host
 

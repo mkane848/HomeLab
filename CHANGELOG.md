@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **docs: a plan for everyday coding agents in containers on the server, off the desktop (2026-12-28; not built).**
+  `docs/agent-containers.md` records the test that picked the server over node3: LFCbot's suite and `tsc`, looped in a
+  2-CPU, low-priority container, cut `qwen3.6`'s decode by 4.4% at 3,000 tokens and 2.4% at 30,000 (4 CPUs: 8.7% and
+  14.8%), against a limit of 15% fixed before the run. It also covers what goes into the container, how a session is
+  started and resumed, the first trial and the steps. `docs/target-setup.md` keeps its rule against CPU work on the
+  server, with this one exception; `docs/hardware.md` and `docs/plan.md` are updated to match.
 - **docs: the Qwen4 comparison is recorded and closed; qwen3.6 stays the coding seat (2026-12-26).**
   `docs/qwen4-comparison.md` has the method, the settings of all three runs, the results and what they do not show;
   verdict rows are in `tests/results/qwen4-comparison/runs.tsv`. Milestone step 8 leaves `docs/plan.md`. No deployed
