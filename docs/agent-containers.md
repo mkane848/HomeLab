@@ -1,6 +1,6 @@
 # Everyday coding agents in containers: plan
 
-Written 2026-12-28. **LFCbot's agent container runs on the server; its first trial is next.** The owner wants coding
+Written 2026-12-28. **LFCbot's agent container runs on the server, and Claude Code's is built.** The owner wants coding
 agents to develop in containers, so that they stop working on the desktop. [container-runs.md](container-runs.md) is the
 sibling design for *test-harness* runs; this page covers day-to-day work and reuses its parts. Today `/devcontainer` and
 `/sandbox` (`opencode/commands/`) run single commands in a container on the desktop, while the agent itself runs there too.
@@ -113,17 +113,50 @@ ssh -t server HomeLab/server/scripts/agent.sh attach lfcbot
   ([network-topology.md](network-topology.md) → "SSH access").
 - **Not used:** `opencode pair --remote`, which would route access through an outside relay.
 
-**Claude Code** is the second agent, after OpenCode works. It gets its own container and volume. Its
-[Remote Control](https://code.claude.com/docs/en/remote-control) shows sessions in the Claude app on the phone and makes
-only outbound HTTPS requests. It has three costs:
+## Claude Code
 
-- **It needs the owner's full claude.ai sign-in inside the container.** A `claude setup-token` token, which the planner
-  uses, can't start Remote Control. Anthropic warns that a malicious project could take credentials kept in a dev
-  container ([Claude Code, "Development containers"](https://code.claude.com/docs/en/devcontainer)), so use it for the
-  owner's own repos only.
-- **It has a time limit.** A stopped server's sessions can be brought back for about four hours, and a network outage of
-  about 10 minutes ends the server.
-- **Its proxy needs Anthropic's hosts** on the allowlist.
+The second agent gets a workspace of its own, `claude-<project>`: the same network, limits and hardening, with its own
+checkout (`/work`) and home volume, and Anthropic's hosts on the proxy's allowlist in place of the engine. It holds no
+engine key. `agent.sh claude build`, `up`, `attach`, `stop` and `remove` run it. Files: `docker-compose.claude.yml`,
+`claude.dockerfile`, `squid-claude.conf`, `sshd_config` and `claude-workspace.sh` in `server/docker/agent/`.
+
+**From the desktop: the Claude app.** Its Code tab can run a session on another machine over ssh, and Anthropic documents a
+way into a container that publishes no port: an ssh server started for each connection
+([Claude Code, "SSH sessions"](https://code.claude.com/docs/en/desktop-ssh);
+["Sessions in a container"](https://code.claude.com/docs/en/desktop-ssh-troubleshooting#sessions-in-a-container)). Claude,
+its commands and the tests then run on the server. Once per project, the owner:
+
+1. adds this to the desktop's `~/.ssh/config`, with the `IdentityFile` of the `server` entry if that names one:
+
+   ```text
+   Host claude-lfcbot
+     User attempt
+     ProxyCommand ssh server docker exec -i claude-lfcbot /usr/sbin/sshd -i
+     ConnectTimeout 120
+   ```
+
+2. runs `ssh claude-lfcbot` until it opens a shell with no question;
+3. in the app's Code tab, adds the ssh connection `claude-lfcbot` and picks the folder `/work`.
+
+The app installs Claude Code in the home volume (about 1 GB) and signs it in, so there is no login inside. On Windows it
+needs the app from Anthropic's site, not the Microsoft Store, and OpenSSH 9.4 or later. The workspace lets in the keys in
+the server user's `authorized_keys`, read when it is created: `remove`, then `up`, picks up a new one.
+
+**In a terminal, or on the phone.** `agent.sh claude attach <project>` opens Claude Code in a tmux session that outlives the
+terminal. It needs the owner's own claude.ai sign-in, once; the home volume keeps it. After that,
+[Remote Control](https://code.claude.com/docs/en/remote-control) (`/remote-control`) shows the session in the phone app. A
+`claude setup-token` token can't start it, a stopped server's sessions can be brought back for about four hours, and a
+network outage of about 10 minutes ends it.
+
+**What it costs:**
+
+- **The sign-in is in the container.** Anthropic warns that someone who takes over the remote machine can act as the owner in
+  Claude, and use some of Claude's tools on the desktop while the app is connected. A malicious project could take the
+  sign-in ([Claude Code, "Development containers"](https://code.claude.com/docs/en/devcontainer)). Use it for the owner's
+  own repos only.
+- **The app brings its connectors.** They go through the desktop, not the proxy, so the allowlist doesn't cover them.
+- **One agent at a time, OpenCode included.** `up` refuses while the other runs, because two at once were not measured. Stop
+  one, then start the other. Each has its own checkout, so work moves between them as a branch.
 
 ## Sharing the server
 
@@ -157,7 +190,7 @@ Each PR stays under about 400 changed lines. Each install, deploy or restart wai
 | 1 | **Done 2026-12-28:** `server/docker/agent/`, `server/scripts/agent.sh` and their tests | agent |
 | 2 | **Installed 2026-12-28.** Next, the first trial | agent, with the owner's yes |
 | 3 | Branch pushes: one credential per repo | owner |
-| 4 | Claude Code's container, and its sign-in | agent; the owner signs in |
+| 4 | **Built 2026-12-28, not installed:** Claude Code's workspace. Next, the install, the ssh entry and the sign-in | agent, with the owner's yes; the owner for the last two |
 
 ## Not checked yet
 
@@ -175,5 +208,10 @@ which the check took for an address. The second install, the same day, passed:
 terminal. `agent.sh attach` now ends its own when the terminal goes away; the agent's work is in the server process and goes
 on. A connection that dies without closing is noticed only when sshd gives up on it. Still open:
 
+- **Claude Code's workspace on the server, and with the real app.** In a cloud session, on real Docker and with an ssh client in
+  the desktop's place: key login, SFTP, `npm ci` and LFCbot's tests over ssh, the allowlist, refused pushes, the sign-in page
+  in the terminal, a session that outlives its terminal, and the same host key, checkout and home after `remove` and `up`.
+  The ssh server there was Ubuntu's 8.9; the image installs Debian 12's 9.2. Whether the app's install needs a host that the
+  proxy refuses is not known.
 - What an OpenCode server uses by itself, beside the tools. The test's container ran the tools only.
 - Two agents at once, and an agent beside the household chat.

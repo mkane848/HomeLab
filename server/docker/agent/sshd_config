@@ -1,0 +1,13 @@
+# sshd for the Claude Code workspace. It never listens: each connection runs `docker exec -i <container> /usr/sbin/sshd -i`
+# as the container's user, through the owner's own ssh login to the server (docs/agent-containers.md, "Claude Code").
+HostKey /home/attempt/.ssh/host_ed25519
+AuthenticationMethods publickey
+UsePAM no
+PidFile none
+# claude-workspace.sh writes the proxy and git settings there. Without them a session has no way out.
+PermitUserEnvironment yes
+# `ssh -L` may open a dev server that runs in here. Nothing in here may reach back to the desktop.
+AllowTcpForwarding local
+AllowAgentForwarding no
+X11Forwarding no
+Subsystem sftp internal-sftp

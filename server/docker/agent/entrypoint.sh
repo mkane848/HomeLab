@@ -17,4 +17,5 @@ if [ ! -e .git/agent-ready ]; then   # written last, so an interrupted first sta
 fi
 # Work leaves by hand until the owner makes a per-repo key (docs/agent-containers.md, "How work comes out").
 git remote set-url --push origin https://push-disabled.invalid/
+[ $# -eq 0 ] || exec "$@"   # the Claude Code workspace (claude.dockerfile)
 exec opencode serve --hostname 127.0.0.1 --port 4096

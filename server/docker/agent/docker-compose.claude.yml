@@ -1,0 +1,30 @@
+# The Claude Code workspace, on top of docker-compose.yml: same network, limits and hardening. `agent.sh claude ...` runs it.
+name: claude-${AGENT_PROJECT:?use server/scripts/agent.sh}
+
+services:
+  proxy:
+    container_name: claude-${AGENT_PROJECT}-proxy
+    extra_hosts: !reset []   # no engine: Claude's model is at Anthropic
+    volumes: ["./squid-claude.conf:/etc/squid/squid.conf:ro"]
+
+  agent:
+    build: !override {context: ., dockerfile: claude.dockerfile}
+    image: claude-agent:1
+    container_name: claude-${AGENT_PROJECT}
+    environment:
+      LLAMACPP_API_KEY: !reset null
+      OPENCODE_PASSWORD: !reset null
+      OPENCODE_CONFIG: !reset null
+      AGENT_SSH_KEYS: ${AGENT_SSH_KEYS:?use server/scripts/agent.sh}   # public keys only
+      GIT_AUTHOR_NAME: claude-${AGENT_PROJECT}
+      GIT_COMMITTER_NAME: claude-${AGENT_PROJECT}
+      DISABLE_AUTOUPDATER: "1"
+    # The home volume holds the Claude sign-in and session history.
+    volumes: !override [work:/work, home:/home/attempt, cache:/cache]
+    tmpfs: !override ["/tmp:exec,size=2g"]
+    healthcheck:
+      test: !override ["CMD", "/usr/sbin/sshd", "-t"]
+
+volumes:
+  home:
+  state: !reset null

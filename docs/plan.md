@@ -45,7 +45,7 @@ Everything below serves that; nothing outside it starts first. qwen3.6 is the se
    owner's (Docker Desktop on node3). **Step 1 built 2026-11-28, on the owner's go ahead of the pilot; merged 2026-11-28 (#277).** Next:
    its dry run on a real task on the desktop (owner), which settles the volume against the bind mount. Steps 2 to 4 wait
    on it.
-3. **Everyday agents in containers, off the desktop** (owner and agent). Planned 2026-12-28, not built:
+3. **Everyday agents in containers, off the desktop** (owner and agent). Planned 2026-12-28; LFCbot's runs on the server, Claude Code's is built:
    [agent-containers.md](agent-containers.md). The host is the server, picked by a test on 2026-12-28, so it waits on
    nothing in item 2. The current milestone still comes first unless the owner moves this up.
 4. **A planner-free run with the owner's edit of a local done list** (owner and agent).
