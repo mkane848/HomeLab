@@ -171,6 +171,12 @@ def run(coro):
     return asyncio.run(coro)
 
 
+def chat(shown, said):
+    """The chat as Open WebUI hands it to a tool: the tool's preview, the model's question, then the user's answer."""
+    return [{"role": "user", "content": "ok, please do"}, {"role": "tool", "content": shown},
+            {"role": "assistant", "content": "Shall I?"}, {"role": "user", "content": said}]
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.fake = Fake()
@@ -291,19 +297,29 @@ class LogVisit(Base):
         self.assertEqual(self.fake.writes(), [])
 
     def test_confirm_without_the_users_ok_writes_nothing(self):
+        shown = run(self.t.log_visit("Alex", "dentist", d(-1).isoformat()))
         for msg in ("log it but change the date", "wait", "no", "what about Sam?"):
             with self.subTest(msg=msg):
                 out = run(self.t.log_visit("Alex", "dentist", d(-1).isoformat(), confirm=True,
-                                           __messages__=[{"role": "user", "content": msg}]))
+                                           __messages__=chat(shown, msg)))
                 self.assertIn("Nothing is written", out)
         self.assertEqual(self.fake.writes(), [])
 
     def test_confirm_with_ok_records_on_the_visit_day(self):
+        shown = run(self.t.log_visit("Alex", "dentist", d(-1).isoformat()))
         out = run(self.t.log_visit("Alex", "dentist", d(-1).isoformat(), confirm=True,
-                                   __messages__=[{"role": "user", "content": "yes, log it"}]))
+                                   __messages__=chat(shown, "yes, log it")))
         self.assertIn("Recorded Alex's dentist visit", out)
         self.assertEqual(self.fake.writes(), [("POST", "/api/chores/40/execute",
                                                {"tracked_time": d(-1).isoformat() + " 12:00:00"})])
+
+    def test_an_ok_before_the_change_was_shown_writes_nothing(self):
+        other = run(self.t.log_visit("Alex", "dentist", d(-2).isoformat()))
+        for messages in ([{"role": "user", "content": "ok, log Alex's dentist visit yesterday"}], chat(other, "yes")):
+            for out in (run(self.t.log_visit("Alex", "dentist", d(-1).isoformat(), confirm=True, __messages__=messages)),
+                        run(self.t.add_kind("Sam", "eye doctor", confirm=True, __messages__=messages))):
+                self.assertIn("The user was not shown exactly this", out)
+        self.assertEqual(self.fake.writes(), [])
 
     def test_future_date_refused(self):
         out = run(self.t.log_visit("Alex", "dentist", d(3).isoformat(), confirm=True,
@@ -335,7 +351,7 @@ class AddKind(Base):
         self.assertIn("Ready to add 'eye doctor' for Sam (Test Eyes)", out)
         self.assertEqual(self.fake.writes(), [])
         out = run(self.t.add_kind("Sam", "eye doctor", provider="Test Eyes", match_words="eye, optometrist",
-                                  confirm=True, __messages__=[{"role": "user", "content": "OK"}]))
+                                  confirm=True, __messages__=chat(out, "OK")))
         self.assertIn("Added 'eye doctor' for Sam", out)
         w = self.fake.writes()
         self.assertEqual(w[0], ("POST", "/api/objects/userobjects", {"userentity_id": 7}))

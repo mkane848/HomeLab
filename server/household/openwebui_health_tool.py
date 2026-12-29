@@ -1,7 +1,7 @@
 """
 title: Health (appointments)
 author: HomeLab
-version: 0.2.0
+version: 0.2.1
 description: The household's appointments: what is due to book, what is coming up, when someone was last seen, clashes.
 """
 # The Health agent: docs/household/health-agent.md. Requirement 5 of docs/household-assistant.md.
@@ -40,15 +40,36 @@ class HealthError(Exception):
     """A problem worth telling the user about, as a plain sentence."""
 
 
+def text_of(message):
+    c = message.get("content") or ""
+    return " ".join(p.get("text", "") for p in c if isinstance(p, dict)) if isinstance(c, list) else c
+
+
 def user_said_ok(messages):
     """True when the last user message approves and asks for nothing else. None means no chat (called directly)."""
     if messages is None:
         return True
-    last = next((m for m in reversed(messages) if isinstance(m, dict) and m.get("role") == "user"), None)
-    text = (last or {}).get("content") or ""
-    if isinstance(text, list):
-        text = " ".join(p.get("text", "") for p in text if isinstance(p, dict))
+    text = next((text_of(m) for m in reversed(messages) if isinstance(m, dict) and m.get("role") == "user"), "")
     return bool(APPROVE.search(text)) and not HOLD.search(text)
+
+
+def why_not_ok(shown, messages):
+    """Why the user has not said OK to this change, as a sentence for the model; "" when they have. "ok, add milk" is an
+    OK in words, but to nothing yet (2026-12-29), so each text in `shown` must also stand between the user's last two
+    messages: in this tool's own preview, which Open WebUI keeps in __messages__ as a "tool" message, or in the
+    answer's words, all that a temporary chat and Home keep."""
+    if messages is None:
+        return ""
+    if not user_said_ok(messages):
+        return "The user's last message is not an OK, so nothing was written."
+    chat = [m for m in messages if isinstance(m, dict)]
+    asked = [i for i, m in enumerate(chat) if m.get("role") == "user"]
+    seen = [m for m in chat[asked[-2] + 1 if len(asked) > 1 else 0:asked[-1]] if m.get("role") in ("tool", "assistant")]
+    flat = [" ".join(re.sub(r"[*_`]", "", t).lower().split()) for t in [*shown, *map(text_of, seen)]]
+    if all(any(s in t for t in flat[len(shown):]) for s in flat[:len(shown)]):
+        return ""
+    return ("The user was not shown exactly this before their last message, so nothing was written. Repeat it to them word "
+            "for word and ask.")
 
 
 def parse_ics(text, tz=None):
@@ -324,8 +345,9 @@ class Tools:
             if not c:
                 raise HealthError(f"there is no 'Book: {rec['person']} {rec['kind']}' chore in Grocy to record it on")
             what = f"{rec['person']}'s {rec['kind']} visit on {day.isoformat()}"
-            if not confirm or not user_said_ok(__messages__):
-                return f"Ready to record {what}. Nothing is written until the user says OK."
+            why = why_not_ok([f"Ready to record {what}."], __messages__) if confirm else ""
+            if not confirm or why:
+                return f"Ready to record {what}. Nothing is written until the user says OK. {why}".strip()
             self._call("POST", f"/chores/{int(c['chore_id'])}/execute", {"tracked_time": day.isoformat() + " 12:00:00"})
             return f"Recorded {what}."
         return self._run(go)
@@ -377,8 +399,9 @@ class Tools:
             vals = {"person": person.strip(), "kind": kind.strip(), "provider": provider.strip(),
                     "how_to_book": how_to_book.strip(), "notes": notes.strip(), "match_words": match_words.strip()}
             what = f"'{vals['kind']}' for {vals['person']}" + (f" ({vals['provider']})" if vals["provider"] else "")
-            if not confirm or not user_said_ok(__messages__):
-                return f"Ready to add {what}. Nothing is written until the user says OK."
+            why = why_not_ok([f"Ready to add {what}."], __messages__) if confirm else ""
+            if not confirm or why:
+                return f"Ready to add {what}. Nothing is written until the user says OK. {why}".strip()
             ent = next(e for e in (self._call("GET", "/objects/userentities") or []) if e.get("name") == ENTITY)
             res = self._call("POST", "/objects/userobjects", {"userentity_id": int(ent["id"])})
             oid = int(res["created_object_id"])

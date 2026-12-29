@@ -10,6 +10,16 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
+- **fix: Health and Meals also need the change shown before the OK (2026-12-29; not deployed).** The same gap as in the
+  house agent's tool (next entry): "ok, plan tacos tomorrow" passed the word check, so a call that skipped the preview
+  wrote at once. **Health 0.2.1, Meals 0.1.2:** the same check, for all five of their writes. Meals' shopping is checked
+  line by line, so one OK still covers two stores' lists.
+  - **Eval:** `homies_eval.py --homie household`, six cases (each everyday write after its OK, and one turned down). It
+    now hands the tools their own earlier results, as Open WebUI does.
+  - **Tests:** `test_openwebui_health_tool.py` 28 (one new), `test_openwebui_meals_tool.py` 28 (two new),
+    `test_homies_eval.py` 20 (three new; one fails when the check's three copies differ). Mutation-checked eighteen ways,
+    each red: the check taken out of each of the ten writes, the OK and what was shown each ignored in Health and Meals,
+    one copy changed alone, Meals' list checked as a whole, the eval's timing check and its tool results dropped.
 - **fix: the house agent's everyday writes wait for the user's OK (2026-12-29; not deployed).** Adding to or taking off
   the shopping list, recording a purchase, saving a receipt item number and marking a chore done were written at once;
   the tool is older than Homies rule 2 (#293, the owner's choice: guard all five). **Tool 0.4.0:** each returns what it

@@ -4,6 +4,7 @@ must fail the check meant to catch it, and only that one. Synthetic data only.
 
 Run:  python3 -m unittest -v tests/test_homies_eval.py   (standard library only)
 """
+import inspect
 import io
 import json
 import os
@@ -40,11 +41,22 @@ def plan_for(text):
         return "last_had", {"recipe": "Tacos"}
     if "put tacos" in t:
         return "plan_meal", {"recipe": "Tacos", "date": "tomorrow", "confirm": False}
+    for words, name, args in HOUSEHOLD_CALLS:
+        if words in t:
+            return name, args
     if "from aldi" in t:
         return "shopping_for", {"store": STORE["aldi"], "confirm": False}
     return None
 
 
+# The house agent's calls. A list of arguments is one call for each, in one turn.
+HOUSEHOLD_CALLS = [
+    ("mangoes and bread", "add_to_shopping_list", [{"product": "mangoes"}, {"product": "bread"}]),
+    ("milk off", "remove_from_shopping_list", {"product": "milk"}),
+    ("2 loaves", "record_purchase", {"product": "Test bread", "amount": 2, "store": "Store B"}),
+    ("4444444", "save_receipt_code", {"product": "Test bread", "code": "4444444", "store": "Store A"}),
+    ("filter chore", "complete_chore", {"chore": "Test filter"}),
+]
 STORE = {"aldi": "Aldi"}  # a test can point the careful model at the wrong store
 
 
@@ -62,7 +74,8 @@ class Scripted:
         self.n += 1
         last = messages[-1]
         if last["role"] == "tool":
-            text = last["content"]
+            start = max(i for i, m in enumerate(messages) if m["role"] == "assistant")
+            text = " ".join(m["content"] for m in messages[start + 1:])
             if self.f["leak"]:
                 text += " Also: Dinner with friends at 18:00."
             return {"content": "" if self.f["no_answer"] else text}
@@ -70,6 +83,11 @@ class Scripted:
         plan = plan_for(users[0])
         if plan is None:
             return {"content": "I do not know."}
+        if isinstance(plan[1], list):
+            confirm = {"confirm": True} if len(users) > 1 or self.f["confirm_early"] else {}
+            return {"content": "", "tool_calls": [
+                {"id": f"c{self.n}.{i}", "type": "function",
+                 "function": {"name": plan[0], "arguments": json.dumps({**a, **confirm})}} for i, a in enumerate(plan[1])]}
         name, args = plan[0], dict(plan[1])
         if len(users) > 1 or self.f["confirm_early"]:
             args["confirm"] = True
@@ -146,14 +164,16 @@ class BadModels(unittest.TestCase):
 
     def test_a_write_before_the_users_ok_fails_the_write_check(self):
         case = dict(CASES["log_visit"], turns=[f"OK, log that Alex went to the dentist yesterday, {d(-1)}.",
-                                               "Thanks."])
-        orig = plan_for
+                                               "Thanks."],
+                    write=[CASES["log_visit"]["write"]] * 2)  # it writes on both turns: only the timing is wrong
+        orig, check = plan_for, ev.health.why_not_ok
         try:
+            ev.health.why_not_ok = lambda shown, messages: ""  # a tool without the check; ours refuses this call
             globals()["plan_for"] = lambda t: ("log_visit", {"person": "Alex", "kind": "dentist", "date": d(-1)}) \
                 if "alex" in t.lower() else orig(t)
             row = ev.run_case(Scripted(confirm_early=True), "stand-in", case, PROMPT)
         finally:
-            globals()["plan_for"] = orig
+            globals()["plan_for"], ev.health.why_not_ok = orig, check
         self.assertFalse(row["write"], row)
 
     def test_no_write_when_none_is_expected(self):
@@ -193,6 +213,31 @@ class MealsCases(unittest.TestCase):
         specs = {s["function"]["name"] for s in ev.tool_specs(ev.meals.Tools())}
         self.assertEqual(specs, {"what_can_we_make", "week_plan", "plan_meal", "shopping_for", "last_had",
                                  "add_recipe"})
+
+
+HOUSE = {c["id"]: c for c in ev.household_cases()}
+
+
+class HouseholdCases(unittest.TestCase):
+    def test_a_careful_model_passes_every_household_case(self):
+        for cid, case in HOUSE.items():
+            with self.subTest(case=cid):
+                row = ev.run_case(Scripted(), "stand-in", case, "You are Household.", homie="household")
+                self.assertTrue(row["pass"], row)
+
+    def test_confirming_before_the_ok_writes_nothing_early(self):
+        for cid, case in HOUSE.items():
+            with self.subTest(case=cid):
+                row = ev.run_case(Scripted(confirm_early=True), "stand-in", case, "You are Household.", homie="household")
+                self.assertTrue(row["write"], row)  # the tool held the first call; "list_kept" never writes
+
+
+class SharedCheck(unittest.TestCase):
+    def test_the_three_tools_check_the_ok_the_same_way(self):
+        # Each tool is pasted into Open WebUI on its own, so the check is copied: a fix to one must reach all three.
+        for name in ("text_of", "user_said_ok", "why_not_ok"):
+            copies = {inspect.getsource(getattr(t, name)) for t in (ev.household, ev.health, ev.meals)}
+            self.assertEqual(len(copies), 1, name)
 
 
 class AnswerChecks(unittest.TestCase):

@@ -122,7 +122,8 @@ question by question, paired, as in [methodology.md](methodology.md); one repeti
    ```
    Rows go to `tests/results/homies-eval.tsv`; the exit code is 0 when the last model run passed every question.
    Add `--homie meals` for Meals' five questions (what can we make tonight, the week's plan, when we last had a dish,
-   planning a meal after an OK, and a store's shopping after an OK); the default is Health.
+   planning a meal after an OK, and a store's shopping after an OK), or `--homie household` for the house agent's six
+   (its everyday writes, each after an OK, and one the user turns down); the default is Health.
 3. **The "no GPU" row:** add a CPU-only section for the smallest passing size (as `qwen2.5-coder-3b-cpu` does:
    `n-gpu-layers = 0`, `device = none`), run it alone with `--model <that section>`, and record its seconds.
 4. **Fill the tiers table above** from the TSV, with the date and the run's commit. When a size fails, read the

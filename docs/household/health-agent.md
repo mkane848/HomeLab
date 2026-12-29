@@ -61,7 +61,8 @@ the record's person and kind (case does not matter).
   event as **"busy"**, with its time and no title. Nothing else in the calendar reaches the model.
 - **Nothing is written without the user's OK.** `log_visit` and `add_kind` return a preview first. A write happens only
   with `confirm=true` **and** the last user message approving with nothing else asked (the same check as the house
-  tool's receipts). A visit dated in the future is refused.
+  tool's receipts). Since tool 0.2.1 the OK must also follow the preview: "ok, log Alex's visit" as a first message is
+  shown first, whatever the model calls. A visit dated in the future is refused.
 - **Secrets never appear in an answer.** A feed that fails is named by its person, never its link; the Grocy key and
   the feed links are replaced by `[secret]` in any error.
 - **Both adults see everything** (owner, 2026-11-08): the Health model is shared with both accounts.
