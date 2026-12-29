@@ -1,7 +1,7 @@
 """
 title: Health (appointments)
 author: HomeLab
-version: 0.2.1
+version: 0.2.2
 description: The household's appointments: what is due to book, what is coming up, when someone was last seen, clashes.
 """
 # The Health agent: docs/household/health-agent.md. Requirement 5 of docs/household-assistant.md.
@@ -240,6 +240,10 @@ class Tools:
 
     @staticmethod
     def _date(text, label="date"):
+        """YYYY-MM-DD, or today, yesterday or tomorrow. Empty is refused: the user has to say which day it was."""
+        days = {"yesterday": -1, "today": 0, "tomorrow": 1}.get((text or "").strip().lower())
+        if days is not None:
+            return dt.date.today() + dt.timedelta(days=days)
         try:
             return dt.date.fromisoformat((text or "").strip())
         except ValueError:
@@ -333,7 +337,7 @@ class Tools:
         confirm false and show the user what it will record; call it again with confirm true only after the user says OK.
         :param person: whose appointment
         :param kind: the kind, as in the appointments list
-        :param date: the day of the visit, YYYY-MM-DD
+        :param date: the day of the visit, YYYY-MM-DD, today or yesterday
         :param confirm: true only after the user has said OK to exactly this
         """
         def go():
@@ -356,7 +360,7 @@ class Tools:
         """
         Say what is already on the family calendar on a day, before booking. Appointments are named; anything else
         shows only as busy, with its time.
-        :param date: the day to check, YYYY-MM-DD
+        :param date: the day to check, YYYY-MM-DD, today or tomorrow
         """
         def go():
             day = self._date(date)

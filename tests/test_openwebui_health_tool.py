@@ -327,6 +327,13 @@ class LogVisit(Base):
         self.assertIn("is in the future", out)
         self.assertEqual(self.fake.writes(), [])
 
+    def test_today_and_yesterday_are_days_but_no_day_is_asked_for(self):
+        for word, n in (("today", 0), ("Yesterday", -1)):
+            self.assertIn(f"visit on {d(n).isoformat()}.", run(self.t.log_visit("Alex", "dentist", word)))
+        self.assertIn("is in the future", run(self.t.log_visit("Alex", "dentist", "tomorrow")))
+        self.assertIn(f"on {d(1).isoformat()}", run(self.t.check_clash("tomorrow")))
+        self.assertIn("is not a visit date", run(self.t.log_visit("Alex", "dentist", "")))
+
     def test_bad_date_refused(self):
         self.assertIn("is not a visit date", run(self.t.log_visit("Alex", "dentist", "11/02/2026")))
 

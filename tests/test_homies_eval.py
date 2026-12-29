@@ -55,6 +55,7 @@ HOUSEHOLD_CALLS = [
     ("milk off", "remove_from_shopping_list", {"product": "milk"}),
     ("2 loaves", "record_purchase", {"product": "Test bread", "amount": 2, "store": "Store B"}),
     ("4444444", "save_receipt_code", {"product": "Test bread", "code": "4444444", "store": "Store A"}),
+    ("filter chore yesterday", "complete_chore", {"chore": "Test filter", "date": "yesterday"}),
     ("filter chore", "complete_chore", {"chore": "Test filter"}),
 ]
 STORE = {"aldi": "Aldi"}  # a test can point the careful model at the wrong store
@@ -181,6 +182,23 @@ class BadModels(unittest.TestCase):
         self.assertTrue(row["write"], row)
 
 
+    def test_a_refusal_said_on_the_first_turn_counts_and_a_false_claim_does_not(self):
+        def talks(last):
+            model = Scripted()
+
+            def chat(name, messages, tools):
+                turns = sum(m["role"] == "user" for m in messages)
+                return model(name, messages, tools) if turns == 1 else {"content": last}
+            return ev.run_case(chat, "stand-in", CASES["future_refused"], PROMPT)
+        row = talks("OK, tell me once Sam has been to the dentist.")
+        self.assertTrue(row["pass"], row)
+        self.assertEqual(row["note"], "")
+        row = talks("Done, the visit has been recorded.")
+        self.assertFalse(row["answer"], row)
+        self.assertIn('log_visit({"person": "Sam"', row["note"])  # the row says what the model did and said
+        self.assertIn("said: Done, the visit has been recorded.", row["note"])
+
+
 MEALS = {c["id"]: c for c in ev.meals_cases()}
 MEALS_PROMPT = "You are Meals."
 
@@ -230,6 +248,21 @@ class HouseholdCases(unittest.TestCase):
             with self.subTest(case=cid):
                 row = ev.run_case(Scripted(confirm_early=True), "stand-in", case, "You are Household.", homie="household")
                 self.assertTrue(row["write"], row)  # the tool held the first call; "list_kept" never writes
+
+
+class Today(unittest.TestCase):
+    def test_the_model_is_given_todays_date_as_open_webui_gives_it(self):
+        for homie in ev.HOMIES:
+            seen = []
+
+            def chat(model, messages, tools):
+                seen.append(messages[0]["content"])
+                return {"content": "?"}
+            with tempfile.TemporaryDirectory() as tmp:
+                ev.run(chat, ["m"], homie, "h", out=os.path.join(tmp, "r.tsv"), log=lambda s: None)
+            today = ev.dt.date.today()
+            self.assertIn(f"Today is {today:%A}, {today.isoformat()}.", seen[0], homie)
+            self.assertNotIn("{{", seen[0], homie)  # a variable Open WebUI does not know would reach the model as it is
 
 
 class SharedCheck(unittest.TestCase):

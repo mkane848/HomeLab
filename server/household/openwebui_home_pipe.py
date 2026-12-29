@@ -1,7 +1,7 @@
 """
 title: Home
 author: HomeLab
-version: 0.1.1
+version: 0.1.2
 description: One chat for the household. Picks Household, Health or Meals for each question and lets that Homie answer with its own prompt and its own tool.
 """
 # The overall agent of docs/homies.md ("Later"), planned with the owner on 2026-12-16: the routing workflow of
@@ -15,6 +15,7 @@ description: One chat for the household. Picks Household, Health or Meals for ea
 #
 # The logic is in plain functions (previous_homie, parse_route, choose, relay) so the tests can drive it without Open
 # WebUI; Pipe.pipe only wires them to Open WebUI.
+import datetime as dt
 import json
 import re
 
@@ -65,6 +66,16 @@ def strip_tags(messages):
             m = {**m, "content": TAG_RE.sub("", m["content"], count=1)}
         out.append(m)
     return out
+
+
+def fill_dates(system, variables=None):
+    """A Homie's prompt with today's date in it. Open WebUI fills these in for a chat with the Homie's own model; Home
+    asks the base model itself, so it does the same: the browser's values where the chat has them, else this clock."""
+    today = dt.date.today()
+    values = {"{{CURRENT_DATE}}": today.isoformat(), "{{CURRENT_WEEKDAY}}": today.strftime("%A")}
+    for name, value in values.items():
+        system = (system or "").replace(name, str((variables or {}).get(name) or value))
+    return system
 
 
 def with_previews(answer, results):
@@ -187,5 +198,6 @@ class Pipe:
                  "__event_call__": __event_call__, "__chat_id__": __chat_id__, "__message_id__": __message_id__,
                  "__model__": {"id": value}}
         tools = await get_tools(__request__, list(meta.get("toolIds") or []), user, extra)
-        answer = await relay(lambda c, s: complete(model.base_model_id, c, s), tools, params.get("system"), convo)
+        answer = await relay(lambda c, s: complete(model.base_model_id, c, s), tools,
+                             fill_dates(params.get("system"), (__metadata__ or {}).get("variables")), convo)
         return "(%s) %s" % (HOMIES[value], answer)

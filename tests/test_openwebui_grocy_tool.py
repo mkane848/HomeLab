@@ -279,9 +279,9 @@ class ToolTest(unittest.TestCase):
 
     def test_complete_chore_today_and_on_a_date(self):
         self.assertEqual(run(self.t.complete_chore("filter", confirm=True)), f"Recorded 'Test filter' as done on {TODAY.isoformat()}.")
-        run(self.t.complete_chore("Test spigots", "2026-11-01", confirm=True))
+        run(self.t.complete_chore("Test spigots", DAY, confirm=True))
         bodies = [c[2] for c in self.g.posts("/chores/")]
-        self.assertEqual(bodies[1], {"tracked_time": "2026-11-01 12:00:00"})
+        self.assertEqual(bodies[1], {"tracked_time": DAY + " 12:00:00"})
         self.assertIn("is not a date", run(self.t.complete_chore("filter", "last tuesday", confirm=True)))
 
     # --- Homies rule 2 (docs/homies.md): the five everyday writes show first, and write only after the user's OK (#293)
@@ -383,6 +383,24 @@ class ToolTest(unittest.TestCase):
             self.assertIs(params["confirm"].default, False, n)
             self.assertIn("__messages__", params, n)
 
+    def test_today_and_yesterday_are_dates(self):
+        # 2026-12-29: the model sent date="today" and was refused, so the purchase was never recorded.
+        for word, day in (("today", TODAY.isoformat()), ("Yesterday", DAY), ("", TODAY.isoformat())):
+            self.assertIn(f"as done on {day}.", run(self.t.complete_chore("filter", word)))
+            self.assertIn("bought today" if day != DAY else f"bought {DAY}", run(self.t.record_purchase("bread", date=word)))
+        for word in ("today", "yesterday"):  # a receipt has its date printed on it: a word is a guess
+            self.assertIn("is not a date", self.receipt(date=word))
+
+    def test_a_chore_date_nobody_meant_is_refused(self):
+        # 2026-12-29: with no date in its prompt the model took 2024-05-16 for today, and the chore was recorded on it.
+        ago = lambda n: (TODAY - dt.timedelta(days=n)).isoformat()
+        for day in ("2024-05-16", ago(367), ago(-1)):
+            out = run(self.t.complete_chore("filter", day, confirm=True))
+            self.assertIn("looks wrong for a chore", out)
+            self.assertIn(f"Today is {TODAY.isoformat()}", out)
+        self.assertEqual(self.g.posts(), [])
+        self.assertIn(f"as done on {ago(300)}.", run(self.t.complete_chore("filter", ago(300))))  # logged late is fine
+
     # --- errors as sentences, and the key kept out of every result
 
     def test_grocy_refusal_comes_back_as_a_sentence(self):
@@ -456,7 +474,7 @@ class ToolTest(unittest.TestCase):
         self.assertNotIn("location_id", body)
 
     def test_purchase_rejects_a_bad_date_or_amount(self):
-        self.assertIn("is not a date", run(self.t.record_purchase("mangoes", 1, "", 0, "", "yesterday", confirm=True)))
+        self.assertIn("is not a date", run(self.t.record_purchase("mangoes", 1, "", 0, "", "last week", confirm=True)))
         self.assertIn("more than 0", run(self.t.record_purchase("mangoes", 0, confirm=True)))
         self.assertEqual(self.g.posts(), [])
 

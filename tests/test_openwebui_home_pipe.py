@@ -236,6 +236,15 @@ class Pipe(unittest.TestCase):
         self.assertEqual(answer["model"], "qwen3-vl:A3B")
         self.assertEqual(answer["messages"][0], {"role": "system", "content": "You are Health."})
 
+    def test_the_homies_prompt_gets_todays_date(self):
+        self.installed["health"] = ("qwen3-vl:A3B", "Today is {{CURRENT_WEEKDAY}}, {{CURRENT_DATE}}.", ["health_appointments"])
+        today = home.dt.date.today()
+        self.ask({"role": "user", "content": "due?"})
+        self.assertEqual(self.calls[-1]["messages"][0]["content"], f"Today is {today:%A}, {today.isoformat()}.")
+        browser = {"variables": {"{{CURRENT_DATE}}": "2026-12-31", "{{CURRENT_WEEKDAY}}": "Thursday"}}
+        run(home.Pipe().pipe({"messages": [{"role": "user", "content": "due?"}]}, {"id": "u1"}, __metadata__=browser))
+        self.assertEqual(self.calls[-1]["messages"][0]["content"], "Today is Thursday, 2026-12-31.")
+
     def test_routing_is_asked_at_temperature_zero_with_only_the_last_question(self):
         self.ask({"role": "user", "content": "q1"}, said("(Meals) Pasta."), {"role": "user", "content": "q2"})
         route = self.calls[0]

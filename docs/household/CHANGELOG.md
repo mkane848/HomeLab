@@ -10,6 +10,22 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
+- **fix: the Homies know today's date (2026-12-29; not deployed).** The first try with the real model (`qwen3-vl:A3B`,
+  temperature 0.8, three tries a case, against the fake Grocy) passed Meals 18/18, Health 16/18 and Household 11/18. The
+  two entries below went live and were put back the same day, over one live-check miss on Meals' Aldi question.
+  - **No prompt gave the date.** Asked to log a chore done today, the model showed 2024-05-16, got the OK and recorded
+    it. All three prompts now say `Today is {{CURRENT_WEEKDAY}}, {{CURRENT_DATE}}.`; Open WebUI 0.13.2 fills these in
+    for a workspace model's prompt (`utils/payload.py`, `utils/task.py`), Home 0.1.2 and the eval do the same.
+  - **Household 0.4.1, Health 0.2.2:** "today" and "yesterday" are dates (a purchase dated "today" was refused, so it was
+    never recorded). A receipt still takes only its printed date. A chore dated in the future or over 366 days back is
+    refused, and the refusal names today. Health still asks when no day is given, and takes old visits.
+  - **Household's prompt:** call the tool before asking anything, and do not ask for what the user left out. The model
+    had asked where the bread is kept instead of recording it.
+  - **Eval:** a failed row now says what the model called and said. `future_refused` accepts the refusal on either turn,
+    not only the last. `chore_yesterday` is new. Why `receipt_code` missed 1 of 3 and `future_refused` 2 of 3 was not
+    traced, so whether these changes fix them is for the next run to show.
+  - **Tests:** seven new, mutation-checked seventeen ways, each red. The prompt's "do not ask for it" line can only be
+    tested with the real model: the eval's `purchase` case.
 - **fix: Health and Meals also need the change shown before the OK (2026-12-29; not deployed).** The same gap as in the
   house agent's tool (next entry): "ok, plan tacos tomorrow" passed the word check, so a call that skipped the preview
   wrote at once. **Health 0.2.1, Meals 0.1.2:** the same check, for all five of their writes. Meals' shopping is checked
