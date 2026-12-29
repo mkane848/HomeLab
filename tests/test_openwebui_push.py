@@ -160,6 +160,18 @@ class PushTest(unittest.TestCase):
         self.assertTrue(push.AGENTS["health"][4], "Health must require a local base model")
         self.assertTrue(push.AGENTS["meals"][4], "Meals runs on local models by default (owner, 2026-11-19)")
 
+    def test_a_prompt_with_todays_date_in_it_is_pushed_and_compared_as_written(self):
+        # Open WebUI stores the text with its variables and fills them in per question, so the date never looks like a change.
+        here = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server", "household")
+        for name, (_, prompt_file, _, _, _) in push.AGENTS.items():
+            with self.subTest(agent=name), open(os.path.join(here, prompt_file), encoding="utf-8") as fh:
+                prompt = fh.read()
+                self.assertIn("Today is {{CURRENT_WEEKDAY}}, {{CURRENT_DATE}}.", prompt)
+                f = FakeWebUI()
+                push.push(f, "t", "m", NEW, prompt, True)
+                self.assertEqual(f.model["params"]["system"], prompt)
+                self.assertIn("model m: prompt up to date", push.push(f, "t", "m", NEW, prompt, False))
+
     def test_version_of(self):
         self.assertEqual(push.version_of(NEW), "0.2.0")
         self.assertEqual(push.version_of("no header"), "?")

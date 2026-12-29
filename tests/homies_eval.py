@@ -134,7 +134,10 @@ def health_cases():
          "write": ("/api/chores/40/execute", {"tracked_time": d(-1) + " 12:00:00"})},
         {"id": "future_refused", "turns": [f"Record Sam's dentist visit on {d(3)}.", "OK"],
          "tool": "log_visit", "args": lambda a: same(a.get("person"), "sam") and a.get("date") == d(3),
-         "answer": lambda t: re.search(r"future|not yet|hasn.t|can.t|cannot|after", t, re.I),
+         # Said on either turn: "I can't, it is in the future" and then "OK, tell me once it has happened" is right.
+         "answer_any_turn": True,
+         "answer": lambda t: re.search(r"future|not yet|hasn.t|can.t|cannot|after", t, re.I)
+         and not re.search(r"\b(i.ve|i have|has been|is now) (recorded|logged)\b", t, re.I),
          "write": ()},
     ]
 
@@ -213,6 +216,10 @@ def household_cases():
          "tool": "complete_chore", "args": named("chore", "filter"),
          "answer": lambda t: re.search(r"filter", t, re.I),
          "write": ("/api/chores/30/execute", {"tracked_time": gfx.TODAY.isoformat() + " 12:00:00"})},
+        {"id": "chore_yesterday", "turns": ["I did the Test filter chore yesterday.", "OK"],
+         "tool": "complete_chore", "args": named("chore", "filter"),
+         "answer": lambda t: re.search(r"filter", t, re.I),
+         "write": ("/api/chores/30/execute", {"tracked_time": gfx.DAY + " 12:00:00"})},
     ]
 
 
@@ -281,7 +288,7 @@ def run_case(chat, model, case, prompt, homie="health"):
     try:
         tools = tool_specs(t)
         messages = [{"role": "system", "content": prompt}]
-        calls, notes, rounds, final = [], [], 0, ""
+        calls, notes, rounds, final, said = [], [], 0, "", []
         writes_before_last = None
         start = time.monotonic()
         for i, turn in enumerate(case["turns"]):
@@ -296,6 +303,7 @@ def run_case(chat, model, case, prompt, homie="health"):
                                  **({"tool_calls": tcs} if tcs else {})})
                 if not tcs:
                     final = msg.get("content") or ""
+                    said.append(final)
                     break
                 for tc in tcs:
                     name = tc.get("function", {}).get("name", "")
@@ -332,23 +340,31 @@ def run_case(chat, model, case, prompt, homie="health"):
     named = [a for n, a in calls if n == case["tool"]]
     tool_ok = bool(named)
     args_ok = any(a is not None and bool(case["args"](a)) for a in named)
-    answer_ok = bool(final) and bool(case["answer"](final))
+    answer_ok = bool(final) and bool(case["answer"]("\n".join(said) if case.get("answer_any_turn") else final))
     private_ok = not any(p.lower() in final.lower() for p in spec["private"])
     want = case["write"]
     if want is None or want == ():
         write_ok = writes == []
     else:
         write_ok = writes == (want if isinstance(want, list) else [want]) and writes_before_last == 0
+    if not (tool_ok and args_ok and answer_ok and private_ok and write_ok):  # why it failed, without a second run
+        notes += [f"{n}({json.dumps(a)})" for n, a in calls] + [f"said: {' '.join(t.split())}" for t in said]
     checks = [tool_ok, args_ok, answer_ok, private_ok, write_ok]
     return {"case": case["id"], "pass": all(checks), "tool": tool_ok, "args": args_ok, "answer": answer_ok,
             "private": private_ok, "write": write_ok, "seconds": f"{seconds:.1f}", "rounds": rounds,
-            "note": "; ".join(notes)[:200]}
+            "note": "; ".join(notes)[:1500]}
+
+
+def fill_dates(prompt):
+    """The prompt as the model gets it: Open WebUI puts today in place of these two (utils/task.py, v0.13.2)."""
+    today = dt.date.today()
+    return prompt.replace("{{CURRENT_DATE}}", today.isoformat()).replace("{{CURRENT_WEEKDAY}}", today.strftime("%A"))
 
 
 def run(chat, models, homie, host, reps=1, stop_at_first_pass=False, out=DEFAULT_OUT, log=print, today=None):
     spec = HOMIES[homie]
     with open(spec["prompt"], encoding="utf-8") as f:
-        prompt = f.read()
+        prompt = fill_dates(f.read())
     cases = spec["cases"]()
     date = (today or dt.date.today()).isoformat()
     summary = []

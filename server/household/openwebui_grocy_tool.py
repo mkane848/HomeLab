@@ -1,7 +1,7 @@
 """
 title: Grocy (household tracker)
 author: HomeLab
-version: 0.4.0
+version: 0.4.1
 description: Read and change the household's Grocy: products, stock, purchases and receipts, the shopping list and chores.
 """
 # Phase 2 of docs/household-assistant.md; runbook docs/household/phase2-chat.md.
@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 SHOPPING_LIST_ID = 1  # Grocy's default list
 NEVER_DUE = "2999-12-31"  # Grocy's own "never overdue" best-before date
 MAX_BACK_DAYS = 60  # a purchase dated further back is refused as a likely wrong date
+CHORE_BACK_DAYS = 366  # the same for a chore, which may be logged late: a model without the date said 2024 (2026-12-29)
 
 
 class GrocyError(Exception):
@@ -209,12 +210,13 @@ class Tools:
                 if b.get("shopping_location_id") not in (None, "") and int(b["shopping_location_id"]) == store_id}
 
     @staticmethod
-    def _date(text):
-        """A purchase date: empty is today; YYYY-MM-DD, or MM/DD/YYYY as US receipts print it. A date in the future
-        or more than MAX_BACK_DAYS ago is refused: a chat once recorded a purchase with an invented date (2026-11-09)."""
+    def _date(text, what="a purchase", back=MAX_BACK_DAYS, words=("today", "yesterday")):
+        """The day of a purchase or a chore: empty is today; one of `words`; YYYY-MM-DD, or MM/DD/YYYY as US receipts
+        print it. A date in the future or more than `back` days ago is refused: a chat once recorded a purchase with an
+        invented date (2026-11-09)."""
         t = (text or "").strip()
-        if not t:
-            return dt.date.today()
+        if not t or t.lower() in words:
+            return dt.date.today() - dt.timedelta(days=1 if t.lower() == "yesterday" else 0)
         try:
             if "/" in t:
                 m, d, y = (int(x) for x in t.split("/"))
@@ -224,9 +226,10 @@ class Tools:
         except ValueError:
             raise GrocyError(f"'{text}' is not a date like 2026-11-08 or 11/08/2026") from None
         today = dt.date.today()
-        if day > today or (today - day).days > MAX_BACK_DAYS:
-            raise GrocyError(f"{day.isoformat()} looks wrong for a purchase (in the future, or more than "
-                             f"{MAX_BACK_DAYS} days ago). Ask the user for the date")
+        if day > today or (today - day).days > back:
+            raise GrocyError(f"{day.isoformat()} looks wrong for {what} (in the future, or more than {back} days ago). "
+                             f"Today is {today.isoformat()}: leave the date out if the user said today, else ask the "
+                             "user for the date")
         return day
 
     @staticmethod
@@ -391,7 +394,7 @@ class Tools:
         :param store: where it was bought, e.g. "Costco"; empty means the product's usual store, if it has one
         :param total_paid: what the receipt line cost in total, after any discount on it; 0 if unknown
         :param location: where it was put away, e.g. "Garage Freezer"; empty means the product's usual place
-        :param date: the purchase date, YYYY-MM-DD (e.g. the receipt's date); empty means today. Never guess it
+        :param date: the purchase date, YYYY-MM-DD (e.g. the receipt's date); empty means today. Leave it empty unless the user named another day
         :param confirm: false shows what would be recorded and writes nothing; true writes it, only after the user has said OK to exactly this
         """
         def go():
@@ -510,7 +513,7 @@ class Tools:
         """
         def go():
             s = self._resolve("shopping_locations", store, "store")
-            day = self._date(date)
+            day = self._date(date, words=())  # only as printed: "today" would be a guess
             items = parse_receipt(lines)
             # A skip is an item number, words of the line, or both ("1234567 GAME"). One naming an item number that
             # is not among the lines (the chat left the line out) still counts as a line read, against Items Sold.
@@ -652,17 +655,12 @@ class Tools:
         """
         Record that a chore was done. First call without confirm and show the user what it says; call again with confirm=true only after they say OK. For several chores, call it once for each, then ask for one OK for all of them.
         :param chore: the chore's name
-        :param date: the day it was done, YYYY-MM-DD; empty means today
+        :param date: the day it was done, YYYY-MM-DD; empty means today. Leave it empty unless the user named another day
         :param confirm: false shows what would be recorded and writes nothing; true writes it, only after the user has said OK to exactly this
         """
         def go():
             c = self._resolve("chores", chore, "chore")
-            day = dt.date.today()
-            if date.strip():
-                try:
-                    day = dt.date.fromisoformat(date.strip())
-                except ValueError:
-                    raise GrocyError(f"'{date}' is not a date like 2026-11-08") from None
+            day = self._date(date, "a chore", CHORE_BACK_DAYS)
             ask = self._ask_first(f"record '{c['name']}' as done on {day.isoformat()}", confirm, __messages__)
             if ask:
                 return ask

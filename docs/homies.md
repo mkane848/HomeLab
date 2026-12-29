@@ -122,8 +122,8 @@ question by question, paired, as in [methodology.md](methodology.md); one repeti
    ```
    Rows go to `tests/results/homies-eval.tsv`; the exit code is 0 when the last model run passed every question.
    Add `--homie meals` for Meals' five questions (what can we make tonight, the week's plan, when we last had a dish,
-   planning a meal after an OK, and a store's shopping after an OK), or `--homie household` for the house agent's six
-   (its everyday writes, each after an OK, and one the user turns down); the default is Health.
+   planning a meal after an OK, and a store's shopping after an OK), or `--homie household` for the house agent's seven
+   (its everyday writes, each after an OK, one dated yesterday, and one the user turns down); the default is Health.
 3. **The "no GPU" row:** add a CPU-only section for the smallest passing size (as `qwen2.5-coder-3b-cpu` does:
    `n-gpu-layers = 0`, `device = none`), run it alone with `--model <that section>`, and record its seconds.
 4. **Fill the tiers table above** from the TSV, with the date and the run's commit. When a size fails, read the
@@ -139,7 +139,8 @@ Health is the worked example; each step names its file.
    user entity `appointment_kinds`, loaded by `server/household/grocy_import.py`.
 3. **Write the tool**, one file: `server/household/openwebui_health_tool.py`. Reuse the shared pieces: the OK check,
    ask-don't-guess matching, secret scrubbing.
-4. **Write the prompt**, a few lines: `server/household/openwebui-health-prompt.md`.
+4. **Write the prompt**, a few lines: `server/household/openwebui-health-prompt.md`. Give it today's date
+   (`Today is {{CURRENT_WEEKDAY}}, {{CURRENT_DATE}}.`, which Open WebUI fills in): without it the model makes one up.
 5. **Test it against fakes and mutation-check every rule:** `tests/test_openwebui_health_tool.py`, run in CI.
 6. **Add it to the install script:** an entry in `AGENTS` in `server/household/openwebui_push.py`, with
    "local model only" set for any private area.
