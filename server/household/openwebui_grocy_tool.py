@@ -1,7 +1,7 @@
 """
 title: Grocy (household tracker)
 author: HomeLab
-version: 0.3.6
+version: 0.4.0
 description: Read and change the household's Grocy: products, stock, purchases and receipts, the shopping list and chores.
 """
 # Phase 2 of docs/household-assistant.md; runbook docs/household/phase2-chat.md.
@@ -42,15 +42,36 @@ APPROVE = re.compile(r"\b(ok|okay|yes|yep|yeah|confirm|confirmed|approve|approve
 HOLD = re.compile(r"\b(no|not|don'?t|wait|skip|wrong|change|instead|but|missing|except|stop)\b", re.I)
 
 
+def text_of(message):
+    c = message.get("content") or ""
+    return " ".join(p.get("text", "") for p in c if isinstance(p, dict)) if isinstance(c, list) else c
+
+
 def user_said_ok(messages):
     """True when the last user message approves and asks for nothing else. None means no chat (called directly)."""
     if messages is None:
         return True
-    last = next((m for m in reversed(messages) if isinstance(m, dict) and m.get("role") == "user"), None)
-    text = (last or {}).get("content") or ""
-    if isinstance(text, list):
-        text = " ".join(p.get("text", "") for p in text if isinstance(p, dict))
+    text = next((text_of(m) for m in reversed(messages) if isinstance(m, dict) and m.get("role") == "user"), "")
     return bool(APPROVE.search(text)) and not HOLD.search(text)
+
+
+def why_not_ok(shown, messages):
+    """Why the user has not said OK to this change, as a sentence for the model; "" when they have. "ok, add milk" is an
+    OK in words, but to nothing yet (2026-12-29), so each text in `shown` must also stand between the user's last two
+    messages: in this tool's own preview, which Open WebUI keeps in __messages__ as a "tool" message, or in the
+    answer's words, all that a temporary chat and Home keep."""
+    if messages is None:
+        return ""
+    if not user_said_ok(messages):
+        return "The user's last message is not an OK, so nothing was written."
+    chat = [m for m in messages if isinstance(m, dict)]
+    asked = [i for i, m in enumerate(chat) if m.get("role") == "user"]
+    seen = [m for m in chat[asked[-2] + 1 if len(asked) > 1 else 0:asked[-1]] if m.get("role") in ("tool", "assistant")]
+    flat = [" ".join(re.sub(r"[*_`]", "", t).lower().split()) for t in [*shown, *map(text_of, seen)]]
+    if all(any(s in t for t in flat[len(shown):]) for s in flat[:len(shown)]):
+        return ""
+    return ("The user was not shown exactly this before their last message, so nothing was written. Repeat it to them word "
+            "for word and ask.")
 
 
 def parse_receipt(lines):
@@ -208,9 +229,20 @@ class Tools:
                              f"{MAX_BACK_DAYS} days ago). Ask the user for the date")
         return day
 
-    def _purchase(self, p, amount, store, total_paid, location, day):
-        """Put one purchase into stock. p, store and location are Grocy objects (store and location may be None);
-        returns the sentence parts (store, paid, put) for the reply."""
+    @staticmethod
+    def _ask_first(what, confirm, messages):
+        """Homies rule 2 (docs/homies.md), for every write but a receipt: None when it may be written now, else the
+        preview to return instead. what: the change, as in "This would <what>."."""
+        line = f"This would {what}."
+        why = why_not_ok([line], messages) if confirm else ""
+        if confirm and not why:
+            return None
+        return (f"{line} Nothing written yet. {why + ' ' if why else ''}Show the user that first sentence as it is and "
+                "ask; call again with confirm=true only after they say OK.")
+
+    def _purchase_parts(self, p, amount, store, total_paid, location, day):
+        """What one purchase would post to Grocy, and the sentence parts that say it: (body, where, paid, put). Writes
+        nothing. p, store and location are Grocy objects (store and location may be None)."""
         if float(amount) <= 0:
             raise GrocyError(f"the amount must be more than 0, not {amount}")
         # Grocy's "never overdue" date. Without one it uses the product's default best-before days, 0 for every
@@ -232,9 +264,8 @@ class Tools:
             put = f", put in {location['name']}"
         if day != dt.date.today():
             body["purchased_date"] = day.isoformat()
-        self._call("POST", f"/stock/products/{int(p['id'])}/add", body)
         paid = f" for {float(total_paid):.2f}" if float(total_paid) > 0 else ""
-        return where, paid, put
+        return body, where, paid, put
 
     def _purchases(self, product_id):
         """The product's purchases in the stock log that are not undone, newest recorded first."""
@@ -309,24 +340,31 @@ class Tools:
             return f"Shopping list{where}, {len(lines)} item(s):\n" + "\n".join(sorted(lines, key=str.lower))
         return self._run(go)
 
-    async def add_to_shopping_list(self, product: str, amount: float = 1, note: str = "") -> str:
+    async def add_to_shopping_list(self, product: str, amount: float = 1, note: str = "", confirm: bool = False,
+                                   __messages__: list = None) -> str:
         """
-        Add a product to the shopping list.
+        Add a product to the shopping list. First call without confirm and show the user what it says; call again with confirm=true only after they say OK. For several products, call it once for each, then ask for one OK for all of them.
         :param product: the product's name
         :param amount: how many, default 1
         :param note: optional note, e.g. "the big tub"
+        :param confirm: false shows what would be added and writes nothing; true writes it, only after the user has said OK to exactly this
         """
         def go():
             p = self._resolve("products", product, "product")
+            noted = f" ({note.strip()})" if note.strip() else ""
+            ask = self._ask_first(f"add {self._num(amount)} x {p['name']}{noted} to the shopping list", confirm, __messages__)
+            if ask:
+                return ask
             self._call("POST", "/stock/shoppinglist/add-product",
                        {"product_id": int(p["id"]), "list_id": SHOPPING_LIST_ID, "product_amount": float(amount), "note": note})
             return f"Added {self._num(amount)} x {p['name']} to the shopping list."
         return self._run(go)
 
-    async def remove_from_shopping_list(self, product: str) -> str:
+    async def remove_from_shopping_list(self, product: str, confirm: bool = False, __messages__: list = None) -> str:
         """
-        Take a product off the shopping list.
+        Take a product off the shopping list. First call without confirm and show the user what it says; call again with confirm=true only after they say OK. For several products, call it once for each, then ask for one OK for all of them.
         :param product: the product's name
+        :param confirm: false shows what would come off and writes nothing; true writes it, only after the user has said OK to exactly this
         """
         def go():
             p = self._resolve("products", product, "product")
@@ -335,30 +373,40 @@ class Tools:
             if not on:
                 return f"{p['name']} is not on the shopping list."
             amount = sum(float(i.get("amount") or 0) for i in on) or 1
+            ask = self._ask_first(f"take {self._num(amount)} x {p['name']} off the shopping list", confirm, __messages__)
+            if ask:
+                return ask
             self._call("POST", "/stock/shoppinglist/remove-product",
                        {"product_id": int(p["id"]), "list_id": SHOPPING_LIST_ID, "product_amount": amount})
             return f"Took {p['name']} off the shopping list."
         return self._run(go)
 
     async def record_purchase(self, product: str, amount: float = 1, store: str = "", total_paid: float = 0,
-                              location: str = "", date: str = "") -> str:
+                              location: str = "", date: str = "", confirm: bool = False,
+                              __messages__: list = None) -> str:
         """
-        Record that a product was bought: it goes into stock with the date, the store, what was paid and where it is kept. It does not change the shopping list.
+        Record that a product was bought: it goes into stock with the date, the store, what was paid and where it is kept. It does not change the shopping list. First call without confirm and show the user what it says; call again with confirm=true only after they say OK. For several products, call it once for each, then ask for one OK for all of them.
         :param product: the product's name
         :param amount: how many were bought, default 1
         :param store: where it was bought, e.g. "Costco"; empty means the product's usual store, if it has one
         :param total_paid: what the receipt line cost in total, after any discount on it; 0 if unknown
         :param location: where it was put away, e.g. "Garage Freezer"; empty means the product's usual place
         :param date: the purchase date, YYYY-MM-DD (e.g. the receipt's date); empty means today. Never guess it
+        :param confirm: false shows what would be recorded and writes nothing; true writes it, only after the user has said OK to exactly this
         """
         def go():
             p = self._resolve("products", product, "product")
             s = self._resolve("shopping_locations", store, "store") if store.strip() else None
             loc = self._resolve("locations", location, "location") if location.strip() else None
             day = self._date(date)
-            where, paid, put = self._purchase(p, amount, s, total_paid, loc, day)
+            body, where, paid, put = self._purchase_parts(p, amount, s, total_paid, loc, day)
             when = "today" if day == dt.date.today() else day.isoformat()
-            return f"Recorded {self._num(amount)} x {p['name']} bought {when}{where}{paid}{put}."
+            what = f"{self._num(amount)} x {p['name']} bought {when}{where}{paid}{put}"
+            ask = self._ask_first(f"record {what}", confirm, __messages__)
+            if ask:
+                return ask
+            self._call("POST", f"/stock/products/{int(p['id'])}/add", body)
+            return f"Recorded {what}."
         return self._run(go)
 
     async def last_purchases(self, product: str, count: int = 3) -> str:
@@ -392,10 +440,9 @@ class Tools:
                 return f"No purchase of {p['name']} is recorded, so there is nothing to undo."
             r = rows[0]
             what = f"{p['name']} {self._describe(r, self._names('shopping_locations'), self._names('locations'))}"
-            if not confirm or not user_said_ok(__messages__):
-                held = "" if not confirm else " The user's last message is not an OK, so nothing was undone."
-                return (f"This would undo: {what}. Nothing changed yet;{held} ask the user, and call again with "
-                        "confirm=true after OK.")
+            ask = self._ask_first(f"undo: {what}", confirm, __messages__)
+            if ask:
+                return ask
             self._call("POST", f"/stock/bookings/{int(r['id'])}/undo")
             return f"Undid: {what}."
         return self._run(go)
@@ -420,12 +467,14 @@ class Tools:
             return f"Item numbers at {s['name']}:\n" + "\n".join(lines)
         return self._run(go)
 
-    async def save_receipt_code(self, product: str, code: str, store: str) -> str:
+    async def save_receipt_code(self, product: str, code: str, store: str, confirm: bool = False,
+                                __messages__: list = None) -> str:
         """
-        Remember that a receipt item number at a store is this product, so the next receipt matches it without asking. Use only after the user has confirmed the match.
+        Remember that a receipt item number at a store is this product, so the next receipt matches it without asking. First call without confirm and show the user what it says; call again with confirm=true only after they say OK. For several numbers, call it once for each, then ask for one OK for all of them.
         :param product: the product's name
         :param code: the item number printed on the receipt, e.g. "1234567"
         :param store: the store the receipt is from, e.g. "Costco"
+        :param confirm: false shows what would be saved and writes nothing; true writes it, only after the user has said OK to exactly this
         """
         def go():
             p = self._resolve("products", product, "product")
@@ -439,6 +488,9 @@ class Tools:
             if have:
                 other = self._names("products").get(have, f"product {have}")
                 raise GrocyError(f"{c} at {s['name']} is already saved as {other}; change it in Grocy if that is wrong")
+            ask = self._ask_first(f"save {c} at {s['name']} as {p['name']}", confirm, __messages__)
+            if ask:
+                return ask
             self._call("POST", "/objects/product_barcodes",
                        {"product_id": int(p["id"]), "barcode": c, "shopping_location_id": int(s["id"]), "note": "receipt item number"})
             return f"Saved: {c} at {s['name']} is {p['name']}."
@@ -508,10 +560,13 @@ class Tools:
             if skipped or absent:
                 body.append("Skipped: " + "; ".join([f"{i['code']} {i['text']}" for i in skipped] + [w.upper() for w in absent]))
             body.append(f"Total paid for these {len(keep)}: {sum(i['paid'] for i in keep):.2f}")
-            held = confirm and not unknown and not user_said_ok(__messages__)
-            if not confirm or unknown or held:
-                if held:
-                    body.append("Not written: the user's last message is not an OK. Show this list and wait for OK.")
+            # Shown: the store, the date, each line's product and price, and the total (which covers the count)
+            shown = [f"Receipt: {s['name']}, {day.isoformat()}.", body[-1]]
+            shown += [f"-> {i['product']['name']}, 1, {i['paid']:.2f}" for i in keep if i["product"]]
+            why = why_not_ok(shown, __messages__) if confirm and not unknown else ""
+            if not confirm or unknown or why:
+                body.append("Nothing written yet." + ("" if unknown else f" {why}" if why else
+                                                      " Show this list to the user and wait for OK."))
                 if missed:
                     body.append(f"Skip matched no line: {', '.join(repr(w) for w in missed)}. Skip takes the item number "
                                 "as printed (e.g. 2076209) or words from the receipt text.")
@@ -520,7 +575,6 @@ class Tools:
                     body.append(f"{len(unknown)} line(s) unknown ({codes}). Ask the user, for each one, which product it "
                                 "is or whether to skip it. Then call again: matches='<code>=<product name>' for the ones "
                                 "they name, and skip='<code>' for the ones they skip.")
-                body.append("Nothing written yet." + ("" if unknown or held else " Show this list to the user and wait for OK."))
                 return "\n".join(body)
             # The writes. A line already in Grocy (same product, date, store and price, not undone) is not written
             # again, so a second OK records nothing twice; two identical lines on one receipt still count as two.
@@ -537,7 +591,8 @@ class Tools:
                         log.remove(have[0])
                         already.append(i["product"]["name"])
                         continue
-                    self._purchase(i["product"], 1, s, i["paid"], None, day)
+                    body = self._purchase_parts(i["product"], 1, s, i["paid"], None, day)[0]
+                    self._call("POST", f"/stock/products/{int(i['product']['id'])}/add", body)
                     done.append(f"{i['product']['name']} {i['paid']:.2f}")
                 for code, p in given.items():
                     if known.get(code) != int(p["id"]) and any(i["code"] == code for i in keep):
@@ -593,11 +648,12 @@ class Tools:
             return f"Due by {limit.isoformat()}:\n" + "\n".join(r for _, r in sorted(rows))
         return self._run(go)
 
-    async def complete_chore(self, chore: str, date: str = "") -> str:
+    async def complete_chore(self, chore: str, date: str = "", confirm: bool = False, __messages__: list = None) -> str:
         """
-        Record that a chore was done.
+        Record that a chore was done. First call without confirm and show the user what it says; call again with confirm=true only after they say OK. For several chores, call it once for each, then ask for one OK for all of them.
         :param chore: the chore's name
         :param date: the day it was done, YYYY-MM-DD; empty means today
+        :param confirm: false shows what would be recorded and writes nothing; true writes it, only after the user has said OK to exactly this
         """
         def go():
             c = self._resolve("chores", chore, "chore")
@@ -607,6 +663,9 @@ class Tools:
                     day = dt.date.fromisoformat(date.strip())
                 except ValueError:
                     raise GrocyError(f"'{date}' is not a date like 2026-11-08") from None
+            ask = self._ask_first(f"record '{c['name']}' as done on {day.isoformat()}", confirm, __messages__)
+            if ask:
+                return ask
             self._call("POST", f"/chores/{int(c['id'])}/execute", {"tracked_time": day.isoformat() + " 12:00:00"})
             return f"Recorded '{c['name']}' as done on {day.isoformat()}."
         return self._run(go)

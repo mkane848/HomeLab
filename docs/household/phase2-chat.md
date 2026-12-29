@@ -18,6 +18,10 @@ first proof of concept was a Costco trip:
   for receipts (see "Receipts" below).
   - A name that matches several products, or none, is sent back as a question. The tool never picks.
   - A purchase does not change the shopping list. Taking items off is asked for separately.
+  - **Nothing is written before the user's OK** (tool 0.4.0, [homies.md](../homies.md) rule 2): every change is shown
+    first, and written only when the user's last message is an OK ("yes", "ok", "go ahead", "looks good") that asks for
+    nothing else. The OK counts only for what was shown just before it, so "ok, add milk" is shown first too, and an
+    OK after a different question asks again. "Yes, but make it 3" shows the new change and asks again.
   - Tests: `tests/test_openwebui_grocy_tool.py`, against a fake Grocy, run in CI.
 - **The prompt:** [`server/household/openwebui-household-prompt.md`](../../server/household/openwebui-household-prompt.md).
   It is deliberately bare: nothing about meals, budgets or advice.
@@ -73,11 +77,11 @@ read 2026-11-08):
 6. **On the phone:** open the same address in Safari, then Share → Add to Home Screen.
 
 ## 3. Using it: the Costco trip
-- **Before:** "add dried mangoes and paper towels to the list". Then "what's on the list for Costco?": that shows
-  Costco's items plus the items any store sells.
+- **Before:** "add dried mangoes and paper towels to the list". The chat shows both and asks; one "yes" adds them. Then
+  "what's on the list for Costco?": that shows Costco's items plus the items any store sells.
 - **In the store:** ask the same, or use Grocy's own shopping list page.
-- **After:** "we bought the dried mangoes, 2 egg bites and toilet paper at Costco". Each one becomes a dated Costco
-  purchase. Then "take them off the list".
+- **After:** "we bought the dried mangoes, 2 egg bites and toilet paper at Costco", then "yes" to what it shows. Each one
+  becomes a dated Costco purchase. Then "take them off the list", and "yes" again.
 - **If the chat misbehaves,** Grocy itself has all of it at `http://<server>:9283`.
 
 **What to note while using it** (it feeds the plan's PoC record, and the next agents):

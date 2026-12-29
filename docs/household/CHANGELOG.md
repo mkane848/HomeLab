@@ -10,6 +10,21 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
+- **fix: the house agent's everyday writes wait for the user's OK (2026-12-29; not deployed).** Adding to or taking off
+  the shopping list, recording a purchase, saving a receipt item number and marking a chore done were written at once;
+  the tool is older than Homies rule 2 (#293, the owner's choice: guard all five). **Tool 0.4.0:** each returns what it
+  would do, and writes only when called again with `confirm=true` after a last message that is an OK, as receipts, undo,
+  Health and Meals do. **Prompt:** the same, and several items are shown together for one OK.
+  - **An OK must be to something shown.** "ok, add milk" passed the word check, so a call that skipped the preview wrote
+    at once. All seven writes now also need the change between the user's last two messages: the tool's own preview,
+    which Open WebUI 0.13.2 hands back in `__messages__` (read in its source), or the same words in the answer. An OK
+    after a different question, or to other details, is asked again. **Home 0.1.1** adds a change its Homie did not
+    repeat to the answer, because Home keeps only the answer.
+  - **Tests:** `test_openwebui_grocy_tool.py` 59 (eight new; one fails if a new tool posts to Grocy without a `confirm`
+    argument), `test_openwebui_home_pipe.py` 19 (two new). Mutation-checked fourteen ways,
+    each red: the check taken out of each of the seven writes; `confirm`, the OK, what was shown, which turn it was shown
+    in, the tool's results, the answer's words and Home's addition each ignored.
+  - **Not yet:** no real model has been asked. The eval on the server and a try in the live chat come with the deploy.
 - **fix: Meals answers "what do we need from a store?" with `shopping_for` (2026-12-18).** The live check's
   "What do we need from Aldi for this week's plan?" called `week_plan` and `what_can_we_make` instead, and never
   worked out the shopping: 9 of 15 times through Open WebUI. **Prompt:** a what-to-buy question calls `shopping_for`
