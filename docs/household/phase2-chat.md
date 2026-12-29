@@ -153,6 +153,10 @@ no cloud model calls by default.
 - It goes through Open WebUI's own API, the calls its editor makes. The tool's Valves (the Grocy key) are kept. Every
   other model setting (base model, tools, Vision, access) is sent back as Open WebUI returned it, and the script fails
   if the base model changed.
+- **The saved check** (`openwebui_saved_check.py`, rule 2 of [homies.md](../homies.md)) goes in with it: one Filter
+  function for all three Homies, created or updated, switched on, and attached to the model being pushed. So push all
+  three. `--without-check --apply` takes it off one model; switching the function off in Admin Panel → Functions takes
+  it off all of them. The API key must belong to an admin.
 - **One-time owner step:** an Open WebUI API key, in a file only the owner can read. The agent never sees it.
   1. If Settings → Account has no **API keys** section, turn it on first: Admin Panel → Settings → General →
      **Enable API Keys**.

@@ -15,10 +15,12 @@ model must be one the server's own llama-server serves (--engine-url, default ht
 with the fleet key from ~/.config/llamacpp/api-key when that file exists). Anything else, a cloud model among them, is
 refused before anything is written: health and the household's food stay on its own hardware.
 
-It changes exactly two things, through Open WebUI's own API (the same calls its editor makes):
+It changes exactly three things, through Open WebUI's own API (the same calls its editor makes):
   - the tool's code (POST /api/v1/tools/id/<tool>/update). Its Valves, the Grocy key among them, are kept;
   - the workspace model's system prompt (POST /api/v1/models/model/update). Every other model setting is sent back
-    as Open WebUI returned it: base model, tools, capabilities, access.
+    as Open WebUI returned it: base model, tools, capabilities, access;
+  - the saved check (openwebui_saved_check.py), one Filter function for all three: created or updated, switched on, and
+    attached to the model (its filterIds). --without-check takes it off that model again. The key must be an admin's.
 Nothing else is touched, and each is written only when it differs from the repo's file.
 
 The API key is an Open WebUI key the owner made (Settings > Account > API keys), kept in a file readable only by them
@@ -43,6 +45,7 @@ AGENTS = {
     "health": ("openwebui_health_tool.py", "openwebui-health-prompt.md", "health_appointments", "health", True),
     "meals": ("openwebui_meals_tool.py", "openwebui-meals-prompt.md", "meals_recipes", "meals", True),
 }
+CHECK_ID, CHECK_FILE = "homies_saved_check", "openwebui_saved_check.py"
 DEFAULT_TOOL = AGENTS["household"][2]
 DEFAULT_MODEL = AGENTS["household"][3]
 
@@ -132,10 +135,33 @@ def version_of(code):
     return "?"
 
 
-def push(call, tool_id, model_id, tool_code, prompt, apply, local=None):
+def push_check(call, code, apply):
+    """The saved check as a function in Open WebUI: created or updated, and switched on. Returns the lines to print."""
+    have = next((f for f in call("GET", "/functions/list") or [] if f.get("id") == CHECK_ID), None)
+    now = call("GET", f"/functions/id/{CHECK_ID}") if have else {}
+    want, out = version_of(code), []
+    if now.get("content") != code:
+        old = version_of(now.get("content", "")) if have else "not there"
+        out.append(f"saved check: {'updated' if apply else 'would update'} {old} -> {want}")
+        if apply:
+            call("POST", f"/functions/id/{CHECK_ID}/update" if have else "/functions/create",
+                 {"id": CHECK_ID, "name": "Homies saved check", "meta": now.get("meta") or {}, "content": code})
+            now = call("GET", f"/functions/id/{CHECK_ID}") or {}
+    if not now.get("is_active"):
+        out.append(f"saved check: {'switched on' if apply else 'would switch on'}")
+        if apply:
+            call("POST", f"/functions/id/{CHECK_ID}/toggle")
+            now = call("GET", f"/functions/id/{CHECK_ID}") or {}
+    if apply and not (now.get("content") == code and now.get("is_active") and now.get("type") == "filter"):
+        raise PushError("the saved check did not take, or is not on")
+    return out or [f"saved check: up to date ({want})"]
+
+
+def push(call, tool_id, model_id, tool_code, prompt, apply, local=None, check=None):
     """Returns the lines to print. Writes only with apply, and only what differs.
     local: None, or the set of model ids the server's llama-server serves; then the model's base model must be one of
-    them, checked before anything is written."""
+    them, checked before anything is written.
+    check: None (leave it), the saved check's code to install and attach, or "" to take it off this model."""
     out = []
     if local is not None:
         model = call("GET", f"/models/model?id={model_id}")
@@ -146,6 +172,8 @@ def push(call, tool_id, model_id, tool_code, prompt, apply, local=None):
             raise PushError(f"model {model_id}: its base model '{base}' is not served by the server's llama-server; "
                             "pick a local one in Workspace > Models. Nothing written.")
         out.append(f"model {model_id}: base model {base} is local")
+    if check:
+        out += push_check(call, check, apply)
     tool = call("GET", f"/tools/id/{tool_id}")
     if not tool:
         raise PushError(f"Open WebUI has no tool '{tool_id}'")
@@ -165,15 +193,23 @@ def push(call, tool_id, model_id, tool_code, prompt, apply, local=None):
     model = call("GET", f"/models/model?id={model_id}")
     if not model:
         raise PushError(f"Open WebUI has no model '{model_id}'")
-    params = dict(model.get("params") or {})
-    if (params.get("system") or "").strip() == prompt.strip():
+    params, meta = dict(model.get("params") or {}), dict(model.get("meta") or {})
+    filters = [f for f in meta.get("filterIds") or [] if f != CHECK_ID] + ([CHECK_ID] if check else [])
+    attach = check is not None and filters != (meta.get("filterIds") or [])
+    if check is not None:
+        state = "attached" if check else "taken off"
+        out.append(f"model {model_id}: saved check " + (state if apply or not attach else f"would be {state}"))
+    same = (params.get("system") or "").strip() == prompt.strip()
+    if same:
         out.append(f"model {model_id}: prompt up to date")
     elif not apply:
         out.append(f"model {model_id}: would replace the system prompt")
-    else:
+    if apply and (attach or not same):
         params["system"] = prompt
         body = {k: model[k] for k in ("id", "base_model_id", "name", "meta", "access_grants", "is_active") if k in model}
         body["params"] = params
+        if attach:
+            body["meta"] = {**meta, "filterIds": filters}
         call("POST", "/models/model/update", body)
         after = call("GET", f"/models/model?id={model_id}") or {}
         if ((after.get("params") or {}).get("system") or "").strip() != prompt.strip():
@@ -182,7 +218,10 @@ def push(call, tool_id, model_id, tool_code, prompt, apply, local=None):
             raise PushError(f"model {model_id}: its base model changed; fix it in Workspace > Models")
         if local is not None and after.get("base_model_id") not in local:
             raise PushError(f"model {model_id}: its base model is no longer local; fix it in Workspace > Models")
-        out.append(f"model {model_id}: prompt replaced")
+        if attach and ((after.get("meta") or {}).get("filterIds") or []) != filters:
+            raise PushError(f"model {model_id}: the saved check did not take")
+        if not same:
+            out.append(f"model {model_id}: prompt replaced")
     if not apply:
         out.append("Dry run: nothing written. Run again with --apply.")
     return out
@@ -196,6 +235,7 @@ def main(argv=None):
     ap.add_argument("--tool", help="Open WebUI tool id (default: the agent's)")
     ap.add_argument("--model", help="workspace model id (default: the agent's)")
     ap.add_argument("--engine-url", default=DEFAULT_ENGINE, help="the server's llama-server, for the local-base check")
+    ap.add_argument("--without-check", action="store_true", help="take the saved check off this model")
     ap.add_argument("--apply", action="store_true")
     a = ap.parse_args(argv)
     tool_file, prompt_file, tool_id, model_id, must_be_local = AGENTS[a.agent]
@@ -204,9 +244,11 @@ def main(argv=None):
             code = f.read()
         with open(os.path.join(HERE, prompt_file), encoding="utf-8") as f:
             prompt = f.read()
+        with open(os.path.join(HERE, CHECK_FILE), encoding="utf-8") as f:
+            check = "" if a.without_check else f.read()
         local = served_models(a.engine_url, engine_key()) if must_be_local else None
         for line in push(make_call(a.url, read_key(a.key_file)), a.tool or tool_id, a.model or model_id, code, prompt,
-                         a.apply, local=local):
+                         a.apply, local=local, check=check):
             print(line)
     except PushError as e:
         print(f"openwebui_push: {e}", file=sys.stderr)

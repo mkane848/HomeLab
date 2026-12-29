@@ -10,6 +10,10 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
+- **feat: `openwebui_push.py` installs the saved check (2026-12-29; not deployed).** Each `--agent X --apply` creates or
+  updates the function of the entry below, switches it on and adds it to that model's `filterIds`, keeping any other
+  filter; it fails if Open WebUI does not report it back active. `--without-check` detaches it. It needs an admin's key.
+  - **Tests:** `test_openwebui_push.py` 16 (two new), mutation-checked six ways, each red.
 - **fix: no Homie says "saved" when nothing was (2026-12-29; not deployed).** With the entry below live, the real model
   (`qwen3-vl:A3B`, three tries a case) passed Household 19/21, Health 15/18 and Meals 14/18: no wrong date and no write
   before an OK, but 4 of 57 answers said a change was saved when it was not. After the OK the model skipped the tool

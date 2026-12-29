@@ -23,6 +23,7 @@ class FakeWebUI:
                       "meta": {"toolIds": ["t"], "capabilities": {"vision": True}},
                       "params": {"system": system, "temperature": 0.7}, "access_grants": [{"group": "g"}]}
         self.calls, self.drop_base = [], drop_base
+        self.functions = {}
 
     def __call__(self, method, path, body=None):
         self.calls.append((method, path, copy.deepcopy(body)))
@@ -38,6 +39,17 @@ class FakeWebUI:
             if self.drop_base:
                 self.model["base_model_id"] = None
             return self.model
+        if (method, path) == ("GET", "/functions/list"):
+            return [{k: v for k, v in f.items() if k != "content"} for f in self.functions.values()]
+        if (method, path) == ("POST", "/functions/create"):
+            self.functions[body["id"]] = {**body, "type": "filter", "is_active": False}
+        elif path.startswith("/functions/id/"):
+            f = self.functions[path.split("/")[3]]
+            if path.endswith("/update"):
+                f.update(body)
+            elif path.endswith("/toggle"):
+                f["is_active"] = not f["is_active"]
+            return copy.deepcopy(f)
         return None
 
     def posts(self):
@@ -171,6 +183,37 @@ class PushTest(unittest.TestCase):
                 push.push(f, "t", "m", NEW, prompt, True)
                 self.assertEqual(f.model["params"]["system"], prompt)
                 self.assertIn("model m: prompt up to date", push.push(f, "t", "m", NEW, prompt, False))
+
+    def test_the_saved_check_is_installed_switched_on_and_attached_once(self):
+        f = FakeWebUI(content=NEW, system="new prompt")
+        f.model["meta"]["filterIds"] = ["other"]
+
+        def go(apply, check=NEW):
+            return push.push(f, "t", "m", NEW, "new prompt", apply, check=check)
+        self.assertEqual(go(False)[:3], ["saved check: would update not there -> 0.2.0", "saved check: would switch on",
+                                         "tool t: up to date (0.2.0)"])
+        self.assertIn("model m: saved check would be attached", go(False))
+        self.assertEqual(f.posts(), [])
+        go(True)
+        self.assertTrue(f.functions[push.CHECK_ID]["is_active"])
+        self.assertEqual(f.functions[push.CHECK_ID]["content"], NEW)
+        self.assertEqual(f.model["meta"], {"toolIds": ["t"], "capabilities": {"vision": True},
+                                           "filterIds": ["other", push.CHECK_ID]})
+        n = len(f.posts())
+        self.assertIn("saved check: up to date (0.2.0)", go(True))
+        self.assertEqual(len(f.posts()), n)  # a second run changes nothing, and does not switch it off
+        go(True, check="")
+        self.assertEqual(f.model["meta"]["filterIds"], ["other"])
+        self.assertEqual(f.model["params"]["system"], "new prompt")
+
+    def test_a_check_that_did_not_switch_on_is_an_error(self):
+        f = FakeWebUI()
+
+        def stuck(method, path, body=None):
+            return None if path.endswith("/toggle") else f(method, path, body)
+        with self.assertRaisesRegex(push.PushError, "saved check did not take"):
+            push.push(stuck, "t", "m", NEW, "p", True, check=NEW)
+        self.assertEqual(f.tool["content"], OLD)  # stopped before the tool and the model
 
     def test_version_of(self):
         self.assertEqual(push.version_of(NEW), "0.2.0")
