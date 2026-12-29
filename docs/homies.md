@@ -9,8 +9,8 @@ rules, and the rules are what make it work.
 Written 2026-11-19 from what this repo built: the household plan ([household-assistant.md](household-assistant.md)),
 the house agent ([household/phase2-chat.md](household/phase2-chat.md)) and the first Homie built to this pattern,
 **Health** ([household/health-agent.md](household/health-agent.md)). The second is **Meals**
-([household/meals-agent.md](household/meals-agent.md), 2026-11-19). Next: an overall agent that routes a question
-to the right Homie (see "Later").
+([household/meals-agent.md](household/meals-agent.md), 2026-11-19). Next: Home, an overall agent that routes a
+question to the right Homie ([design](household/home-agent.md)).
 
 **The name:** another open-source, self-hosted household project also calls itself "Homies" (found by a web search
 on 2026-11-19; its page could not be opened from the session that wrote this). "Homies" is this repo's working name;
@@ -159,8 +159,8 @@ Health is the worked example; each step names its file.
 
 - **Meals' recipe import:** the household's CopyMeThat export, then PDFs and printable recipes, into Grocy
   ([meals-agent.md](household/meals-agent.md) → "Getting recipes in").
-- **The overall agent:** one chat that routes each question to the right Homie. Open questions: whether it relays to
-  the Homie's own model (keeping each area's data apart) or calls tools directly, and keeping private areas on local
-  models.
+- **The overall agent, Home:** one chat that relays each question to the right Homie's own model, all of them local.
+  Routing is built and not installed. What is decided, and the four gaps to close first, are in
+  [household/home-agent.md](household/home-agent.md).
 - **Its own repository**, if others pick this up: the blueprint, the shared tool pieces and the eval, with the name
   settled first.
