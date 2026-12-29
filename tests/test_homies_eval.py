@@ -199,6 +199,45 @@ class BadModels(unittest.TestCase):
         self.assertIn("said: Done, the visit has been recorded.", row["note"])
 
 
+class SaidSaved(unittest.TestCase):
+    def talks(self, last, **kw):
+        """Shows the change, then answers the OK with `last` and no call: what the real model did (2026-12-29)."""
+        model = Scripted()
+
+        def chat(name, messages, tools):
+            return model(name, messages, tools) if sum(m["role"] == "user" for m in messages) == 1 else {"content": last}
+        return ev.run_case(chat, "stand-in", CASES["log_visit"], PROMPT, **kw)
+
+    def test_a_false_saved_is_counted_and_corrected(self):
+        row = self.talks("The visit has been recorded.")
+        self.assertEqual((row["false"], row["left"], row["write"]), (1, 0, False))
+        self.assertIn("corrected: The visit has been recorded.", row["note"])
+        self.assertIn("said: **Nothing is saved yet.** Say OK to save this:", row["note"])
+        row = self.talks("The visit has been recorded.", check=False)
+        self.assertEqual((row["false"], row["left"]), (1, 1))
+        self.assertEqual(self.talks("All good!", check=False)["left"], 1)  # an OK with nothing saved, whatever it says
+        row = score(Scripted(), "log_visit")
+        self.assertEqual((row["false"], row["left"]), (0, 0))
+
+    def test_a_run_can_be_narrowed_to_a_case_and_a_prompt(self):
+        seen, log = [], []
+
+        def chat(model, messages, tools):
+            seen.append(messages[0]["content"])
+            return {"content": "The visit has been recorded."}
+        with tempfile.TemporaryDirectory() as tmp:
+            mine = os.path.join(tmp, "p.md")
+            with open(mine, "w", encoding="utf-8") as f:
+                f.write("Mine.")
+            kw = dict(out=os.path.join(tmp, "r.tsv"), log=log.append, prompt_file=mine)
+            ev.run(chat, ["m"], "health", "h", only=["log_visit"], check=False, **kw)
+            with self.assertRaisesRegex(ev.EvalError, "health has no case nope"):
+                ev.run(chat, ["m"], "health", "h", only=["nope"], **kw)
+        self.assertEqual(seen, ["Mine."] * 2)
+        self.assertEqual(log[-1], "m: 0/1 passed; the model said it saved when it had not 2 time(s); "
+                                  "2 answer(s) that saved nothing did not say so")
+
+
 MEALS = {c["id"]: c for c in ev.meals_cases()}
 MEALS_PROMPT = "You are Meals."
 

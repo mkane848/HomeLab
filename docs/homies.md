@@ -46,6 +46,9 @@ These are enforced in code and tests, not only written down. Each names where He
    (#293); for several items it shows them together, and one OK covers them. An OK counts only for a change the user
    was shown just before it: "ok, add milk" as a first message gets the preview, whatever the model calls. The tool
    checks that in the chat Open WebUI hands it (its own earlier result, or the answer's words).
+   **And no answer says "saved" when nothing was.** The model can skip the tool and claim it, so
+   `openwebui_saved_check.py`, an Open WebUI filter, reads every finished answer next to what the tools returned. If the
+   user's OK saved nothing, it takes the claim out, says **Nothing is saved yet** and shows the change again.
 3. **Private areas run only on local models, and the install refuses anything else.** `openwebui_push.py --agent
    health` checks the base model against what the household's own model server serves, before and after writing.
 4. **Each Homie sees only its own area.** Its tool returns only what belongs to it; Health names a calendar event only

@@ -18,6 +18,10 @@ A question passes when all five do. Synthetic data only; the fakes start fresh f
       --model qwen3:4b --model qwen3:8b --host server
   python3 -I tests/homies_eval.py ... --stop-at-first-pass     # the ladder: stop at the smallest that passes all
 
+Each answer goes through the saved check (server/household/openwebui_saved_check.py) as in Open WebUI, and the summary
+counts the turns that saved nothing: how often the model said it had, and how often the check left that standing.
+--no-check scores the model's own words. --case and --prompt narrow a before-and-after run to what changed.
+
 Rows are appended to tests/results/homies-eval.tsv (date, host, model, homie, case, rep, pass, the five checks,
 seconds, rounds, note). The key for llama-server comes from LLAMACPP_API_KEY or ~/.config/llamacpp/api-key, as in
 server/household/openwebui_push.py. Standard library only. Compare models by case, paired (docs/methodology.md).
@@ -44,6 +48,7 @@ import test_openwebui_health_tool as fx  # noqa: E402  (stubs pydantic if needed
 import test_openwebui_meals_tool as mfx  # noqa: E402
 import test_openwebui_grocy_tool as gfx  # noqa: E402
 import openwebui_push  # noqa: E402
+import openwebui_saved_check as saved_check  # noqa: E402
 
 health = fx.tool
 meals = mfx.tool
@@ -281,7 +286,7 @@ def make_chat(url, key, opener=urllib.request.urlopen, timeout=600, temperature=
 
 # ---------------------------------------------------------------- one case
 
-def run_case(chat, model, case, prompt, homie="health"):
+def run_case(chat, model, case, prompt, homie="health", check=True):
     """Runs one case against fresh fakes. Returns the scored row (without date/host/model/rep)."""
     spec = HOMIES[homie]
     t, fake = spec["setup"]()
@@ -289,11 +294,12 @@ def run_case(chat, model, case, prompt, homie="health"):
         tools = tool_specs(t)
         messages = [{"role": "system", "content": prompt}]
         calls, notes, rounds, final, said = [], [], 0, "", []
-        writes_before_last = None
+        writes_before_last, false, left = None, 0, 0
         start = time.monotonic()
         for i, turn in enumerate(case["turns"]):
             if i == len(case["turns"]) - 1:
                 writes_before_last = len(fake.writes())
+            before = len(fake.writes())
             messages.append({"role": "user", "content": turn})
             for _ in range(MAX_ROUNDS):
                 rounds += 1
@@ -302,7 +308,17 @@ def run_case(chat, model, case, prompt, homie="health"):
                 messages.append({"role": "assistant", "content": msg.get("content") or "",
                                  **({"tool_calls": tcs} if tcs else {})})
                 if not tcs:
-                    final = msg.get("content") or ""
+                    raw = final = msg.get("content") or ""
+                    if check:
+                        body = {"messages": [dict(m) for m in messages if m["role"] != "system"]}
+                        final = messages[-1]["content"] = saved_check.Filter().outlet(body)["messages"][-1]["content"]
+                        if final != raw:
+                            notes.append(f"corrected: {' '.join(raw.split())}")
+                    # Nothing was saved in this turn: the model said it was, or the user had said OK to it.
+                    claimed = any(saved_check.is_claim(x, saved_check.PLAIN_CLAIM) for x in saved_check.sentences(raw))
+                    if len(fake.writes()) == before and (claimed or (i == len(case["turns"]) - 1 and case["write"])):
+                        false += claimed
+                        left += "**Nothing" not in final
                     said.append(final)
                     break
                 for tc in tcs:
@@ -351,7 +367,7 @@ def run_case(chat, model, case, prompt, homie="health"):
         notes += [f"{n}({json.dumps(a)})" for n, a in calls] + [f"said: {' '.join(t.split())}" for t in said]
     checks = [tool_ok, args_ok, answer_ok, private_ok, write_ok]
     return {"case": case["id"], "pass": all(checks), "tool": tool_ok, "args": args_ok, "answer": answer_ok,
-            "private": private_ok, "write": write_ok, "seconds": f"{seconds:.1f}", "rounds": rounds,
+            "private": private_ok, "write": write_ok, "false": false, "left": left, "seconds": f"{seconds:.1f}", "rounds": rounds,
             "note": "; ".join(notes)[:1500]}
 
 
@@ -361,11 +377,14 @@ def fill_dates(prompt):
     return prompt.replace("{{CURRENT_DATE}}", today.isoformat()).replace("{{CURRENT_WEEKDAY}}", today.strftime("%A"))
 
 
-def run(chat, models, homie, host, reps=1, stop_at_first_pass=False, out=DEFAULT_OUT, log=print, today=None):
+def run(chat, models, homie, host, reps=1, stop_at_first_pass=False, out=DEFAULT_OUT, log=print, today=None,
+        check=True, only=None, prompt_file=None):
     spec = HOMIES[homie]
-    with open(spec["prompt"], encoding="utf-8") as f:
+    with open(prompt_file or spec["prompt"], encoding="utf-8") as f:
         prompt = fill_dates(f.read())
-    cases = spec["cases"]()
+    cases = [c for c in spec["cases"]() if not only or c["id"] in only]
+    if not cases:
+        raise EvalError(f"{homie} has no case {', '.join(only)}")
     date = (today or dt.date.today()).isoformat()
     summary = []
     new_file = not os.path.exists(out)
@@ -374,12 +393,12 @@ def run(chat, models, homie, host, reps=1, stop_at_first_pass=False, out=DEFAULT
         if new_file:
             fh.write("\t".join(COLUMNS) + "\n")
         for model in models:
-            passed = 0
+            passed = false = left = 0
             for rep in range(1, reps + 1):
                 for case in cases:
                     row = {"date": date, "host": host, "model": model, "homie": homie, "rep": rep,
-                           **run_case(chat, model, case, prompt, homie)}
-                    passed += row["pass"]
+                           **run_case(chat, model, case, prompt, homie, check)}
+                    passed, false, left = passed + row["pass"], false + row["false"], left + row["left"]
                     fh.write("\t".join(str(row[c]).replace("\t", " ").replace("\n", " ") for c in COLUMNS) + "\n")
                     fh.flush()
                     log(f"{model}  {case['id']:<15} {'PASS' if row['pass'] else 'FAIL'}  "
@@ -387,7 +406,8 @@ def run(chat, models, homie, host, reps=1, stop_at_first_pass=False, out=DEFAULT
                         + f"  {row['seconds']}s  {row['note']}")
             total = reps * len(cases)
             summary.append((model, passed, total))
-            log(f"{model}: {passed}/{total} passed")
+            log(f"{model}: {passed}/{total} passed; the model said it saved when it had not {false} time(s); "
+                f"{left} answer(s) that saved nothing did not say so")
             if stop_at_first_pass and passed == total:
                 log(f"stopping: {model} is the smallest that passed every case")
                 break
@@ -402,13 +422,16 @@ def main(argv=None):
     ap.add_argument("--host", default="", help="name of the machine serving the model, for the results")
     ap.add_argument("--reps", type=int, default=1)
     ap.add_argument("--stop-at-first-pass", action="store_true")
+    ap.add_argument("--case", action="append", help="only this case; repeat for more")
+    ap.add_argument("--prompt", help="another prompt file, to compare two")
+    ap.add_argument("--no-check", action="store_true", help="score the model's own words, without the saved check")
     ap.add_argument("--out", default=DEFAULT_OUT)
     ap.add_argument("--temperature", type=float, default=0,
                     help="0 (default) repeats exactly; 0.8, llama-server's default, samples as the Homies chat does")
     a = ap.parse_args(argv)
     try:
         summary = run(make_chat(a.url, openwebui_push.engine_key(), temperature=a.temperature), a.model, a.homie, a.host or a.url, a.reps,
-                      a.stop_at_first_pass, a.out)
+                      a.stop_at_first_pass, a.out, check=not a.no_check, only=a.case, prompt_file=a.prompt)
     except EvalError as e:
         print(f"homies_eval: {e}", file=sys.stderr)
         return 1
