@@ -50,6 +50,11 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
   empty answer, an error. "Could not do that: ..." from the tool is a WARN with its reason. The runbooks' live check
   (Health step 5, Meals step 4) now runs it. `tests/test_homies_live_check.py`: 22 (was 10); four more rules
   mutation-checked. Run live: 0 FAIL, 4 WARN (no appointment list or feeds yet), 15 OK.
+- **docs: the design for Home, the overall agent (2026-12-29).** [home-agent.md](home-agent.md) answers the four
+  questions of #291: relay to one Homie's own model, everything on the household's own machines, every answer labeled,
+  and routing cases in the eval. It names four gaps found in the code. Two matter for privacy: nothing makes Home
+  refuse a cloud model, and a Homie is passed the whole chat, other areas included. No code changes; Home is not
+  installed.
 - **feat: Home, one chat on top of the Homies, part 1: routing and relay (2026-12-17).** Planned with the owner on
   2026-12-16: relay to one Homie, a small model routes, no cross-area answers in v1. `openwebui_home_pipe.py` 0.1.0
   is an Open WebUI pipe. The house model, at temperature 0, picks Household, Health or Meals. Home then loads that
