@@ -1,7 +1,7 @@
 """
 title: Meals (recipes, meal plan, shopping)
 author: household assistant (docs/household/meals-agent.md)
-version: 0.1.1
+version: 0.1.2
 description: What can we make with what is in the house, the week's meal plan, the shopping for it per store, when we last had a dish, and adding a recipe. Recipes, stock, the plan and the list all live in Grocy.
 """
 # The Meals Homie (docs/homies.md, docs/household/meals-agent.md). One tool file, as Open WebUI loads it; it shares
@@ -36,15 +36,36 @@ class MealsError(Exception):
     """A problem worth telling the user about, as a plain sentence."""
 
 
+def text_of(message):
+    c = message.get("content") or ""
+    return " ".join(p.get("text", "") for p in c if isinstance(p, dict)) if isinstance(c, list) else c
+
+
 def user_said_ok(messages):
     """True when the last user message approves and asks for nothing else. None means no chat (called directly)."""
     if messages is None:
         return True
-    last = next((m for m in reversed(messages) if isinstance(m, dict) and m.get("role") == "user"), None)
-    text = (last or {}).get("content") or ""
-    if isinstance(text, list):
-        text = " ".join(p.get("text", "") for p in text if isinstance(p, dict))
+    text = next((text_of(m) for m in reversed(messages) if isinstance(m, dict) and m.get("role") == "user"), "")
     return bool(APPROVE.search(text)) and not HOLD.search(text)
+
+
+def why_not_ok(shown, messages):
+    """Why the user has not said OK to this change, as a sentence for the model; "" when they have. "ok, add milk" is an
+    OK in words, but to nothing yet (2026-12-29), so each text in `shown` must also stand between the user's last two
+    messages: in this tool's own preview, which Open WebUI keeps in __messages__ as a "tool" message, or in the
+    answer's words, all that a temporary chat and Home keep."""
+    if messages is None:
+        return ""
+    if not user_said_ok(messages):
+        return "The user's last message is not an OK, so nothing was written."
+    chat = [m for m in messages if isinstance(m, dict)]
+    asked = [i for i, m in enumerate(chat) if m.get("role") == "user"]
+    seen = [m for m in chat[asked[-2] + 1 if len(asked) > 1 else 0:asked[-1]] if m.get("role") in ("tool", "assistant")]
+    flat = [" ".join(re.sub(r"[*_`]", "", t).lower().split()) for t in [*shown, *map(text_of, seen)]]
+    if all(any(s in t for t in flat[len(shown):]) for s in flat[:len(shown)]):
+        return ""
+    return ("The user was not shown exactly this before their last message, so nothing was written. Repeat it to them word "
+            "for word and ask.")
 
 
 def ingredient_name(line):
@@ -230,8 +251,9 @@ class Tools:
             if day < dt.date.today():
                 raise MealsError(f"{day.isoformat()} is in the past; plan today or later")
             what = f"{r['name']} on {day.isoformat()} ({day.strftime('%A')})"
-            if not (confirm and user_said_ok(__messages__)):
-                return f"Ready to plan {what}. Nothing is written until the user says OK."
+            why = why_not_ok([f"Ready to plan {what}."], __messages__) if confirm else ""
+            if not confirm or why:
+                return f"Ready to plan {what}. Nothing is written until the user says OK. {why}".strip()
             self._call("POST", "/objects/meal_plan", {"day": day.isoformat(), "type": "recipe",
                                                       "recipe_id": int(r["id"]),
                                                       "recipe_servings": int(r.get("base_servings") or 1)})
@@ -272,9 +294,11 @@ class Tools:
             lines = [f"- {self._num(a)} x {n} (for {', '.join(sorted(set(u)))})" for _, (a, n, u)
                      in sorted(want.items(), key=lambda x: x[1][1].lower())]
             head = f"For the plan {first.isoformat()} to {last.isoformat()}, at {s['name']}:"
-            if not (confirm and user_said_ok(__messages__)):
-                return head + "\n" + "\n".join(lines) + "\nReady to add these to the shopping list. Nothing is " \
-                                                         "written until the user says OK."
+            # Line by line: with two stores shown and one OK, the first store's writes shorten the second's list.
+            why = why_not_ok([head, *lines], __messages__) if confirm else ""
+            if not confirm or why:
+                return (head + "\n" + "\n".join(lines) + "\nReady to add these to the shopping list. Nothing is "
+                        f"written until the user says OK. {why}").strip()
             for pid, (amount, _, used) in sorted(want.items()):
                 self._call("POST", "/stock/shoppinglist/add-product",
                            {"product_id": pid, "list_id": SHOPPING_LIST_ID, "product_amount": amount,
@@ -340,8 +364,9 @@ class Tools:
             preview = [f"Recipe '{title}'" + (f" from {source}" if source else "") + ":"]
             preview += [f"- {ln} -> {p['name']}" for ln, p in linked]
             preview += [f"- {ln} -> no single matching product; kept as text only" for ln in loose]
-            if not (confirm and user_said_ok(__messages__)):
-                return "\n".join(preview) + "\nReady to add it. Nothing is written until the user says OK."
+            why = why_not_ok(preview, __messages__) if confirm else ""
+            if not confirm or why:
+                return ("\n".join(preview) + f"\nReady to add it. Nothing is written until the user says OK. {why}").strip()
             desc = (steps or "").strip()
             if loose:
                 desc += "\n\nNot linked to a product:\n" + "\n".join(loose)

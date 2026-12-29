@@ -66,7 +66,8 @@ endpoints from [`grocy.openapi.json`](https://github.com/grocy/grocy/blob/master
 
 ## Privacy and safety
 
-- **Every write waits for the user's own OK**, checked by the tool from the chat, as in Health.
+- **Every write waits for the user's own OK**, given after the change was shown, checked by the tool from the chat, as
+  in Health.
 - **Local model by default:** `openwebui_push.py --agent meals` refuses a base model the server's llama-server does
   not serve.
 - **The Grocy key** is an encrypted Valve, replaced by `[secret]` in any error.

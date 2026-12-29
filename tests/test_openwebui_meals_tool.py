@@ -150,6 +150,12 @@ def said(text):
     return [{"role": "user", "content": text}]
 
 
+def chat(shown, said):
+    """The chat as Open WebUI hands it to a tool: the tool's preview, the model's question, then the user's answer."""
+    return [{"role": "user", "content": "ok, please do"}, {"role": "tool", "content": shown},
+            {"role": "assistant", "content": "Shall I?"}, {"role": "user", "content": said}]
+
+
 class Base(unittest.TestCase):
     def setUp(self):
         self.fake = Fake()
@@ -201,16 +207,17 @@ class PlanMeal(Base):
         out = run(self.t.plan_meal("tacos", "tomorrow"))
         self.assertIn(f"Ready to plan Tacos on {d(1)}", out)
         self.assertEqual(self.fake.writes(), [])
-        out = run(self.t.plan_meal("tacos", "tomorrow", confirm=True, __messages__=said("yes, plan it")))
+        out = run(self.t.plan_meal("tacos", "tomorrow", confirm=True, __messages__=chat(out, "yes, plan it")))
         self.assertIn("Planned Tacos", out)
         self.assertEqual(self.fake.writes(), [("POST", "/api/objects/meal_plan",
                                                {"day": d(1), "type": "recipe", "recipe_id": 10,
                                                 "recipe_servings": 4})])
 
     def test_confirm_without_ok_writes_nothing(self):
+        shown = run(self.t.plan_meal("tacos", "tomorrow"))
         for msg in ("tacos, but on friday", "wait", "what else is there?"):
             with self.subTest(msg=msg):
-                out = run(self.t.plan_meal("tacos", "tomorrow", confirm=True, __messages__=said(msg)))
+                out = run(self.t.plan_meal("tacos", "tomorrow", confirm=True, __messages__=chat(shown, msg)))
                 self.assertIn("Nothing is written", out)
         self.assertEqual(self.fake.writes(), [])
 
@@ -239,13 +246,31 @@ class ShoppingFor(Base):
         self.assertEqual(self.fake.writes(), [])
 
     def test_ok_adds_to_the_list_with_a_note(self):
-        out = run(self.t.shopping_for("Aldi", confirm=True, __messages__=said("yes, add them")))
+        out = run(self.t.shopping_for("Aldi", confirm=True,
+                                      __messages__=chat(run(self.t.shopping_for("Aldi")), "yes, add them")))
         self.assertIn("Added 2 items", out)
         self.assertEqual(self.fake.writes(), [
             ("POST", "/api/stock/shoppinglist/add-product",
              {"product_id": 1, "list_id": 1, "product_amount": 1, "note": "Meals: Fried rice"}),
             ("POST", "/api/stock/shoppinglist/add-product",
              {"product_id": 5, "list_id": 1, "product_amount": 2, "note": "Meals: Fried rice"})])
+
+    def test_a_list_that_got_shorter_since_it_was_shown_still_writes(self):
+        shown = run(self.t.shopping_for("Aldi"))
+        for r in self.fake.objects["recipes_pos_resolved"]:  # the onion went on the list with another store's
+            if r["product_id"] == 1:
+                r["amount_on_shopping_list"] = r["missing_amount"]
+        out = run(self.t.shopping_for("Aldi", confirm=True, __messages__=chat(shown, "yes")))
+        self.assertIn("Added 1 items", out)
+
+    def test_an_ok_before_the_change_was_shown_writes_nothing(self):
+        for messages in (said("ok, plan tacos tomorrow and add what we need"),
+                         chat(run(self.t.plan_meal("tacos", d(2))), "yes")):
+            for out in (run(self.t.plan_meal("tacos", "tomorrow", confirm=True, __messages__=messages)),
+                        run(self.t.shopping_for("Aldi", confirm=True, __messages__=messages)),
+                        run(self.t.add_recipe("Skillet chicken", "1 onion", confirm=True, __messages__=messages))):
+                self.assertIn("The user was not shown exactly this", out)
+        self.assertEqual(self.fake.writes(), [])
 
     def test_other_store(self):
         out = run(self.t.shopping_for("costco"))
@@ -280,8 +305,9 @@ class AddRecipe(Base):
         self.assertEqual(self.fake.writes(), [])
 
     def test_ok_writes_recipe_and_linked_lines_only(self):
+        shown = run(self.t.add_recipe("Skillet chicken", self.LINES, "Cook it.", "https://example.com/r"))
         out = run(self.t.add_recipe("Skillet chicken", self.LINES, "Cook it.", "https://example.com/r",
-                                    confirm=True, __messages__=said("looks good, add it")))
+                                    confirm=True, __messages__=chat(shown, "looks good, add it")))
         self.assertIn("Added 'Skillet chicken' with 3 linked ingredients. 1 not linked: 1 tsp smoked paprika", out)
         w = self.fake.writes()
         self.assertEqual(w[0][1], "/api/objects/recipes")
@@ -301,7 +327,8 @@ class AddRecipe(Base):
         self.assertEqual(self.fake.writes(), [])
 
     def test_confirm_without_ok_writes_nothing(self):
-        out = run(self.t.add_recipe("Skillet chicken", self.LINES, confirm=True, __messages__=said("not yet")))
+        shown = run(self.t.add_recipe("Skillet chicken", self.LINES))
+        out = run(self.t.add_recipe("Skillet chicken", self.LINES, confirm=True, __messages__=chat(shown, "not yet")))
         self.assertIn("Nothing is written", out)
         self.assertEqual(self.fake.writes(), [])
 
