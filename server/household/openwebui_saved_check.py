@@ -1,7 +1,7 @@
 """
 title: Homies saved check
 author: HomeLab
-version: 0.1.0
+version: 0.1.1
 description: Reads each Homie's finished answer and corrects it when it says something was saved and no tool saved it.
 """
 # Rule 2 of docs/homies.md. An Open WebUI Filter, attached to the Household, Health and Meals models by
@@ -19,14 +19,23 @@ NOTE = "**Nothing is saved yet.**"
 ASK = NOTE + " Say OK to save this:"
 NO_CHANGE = "**Nothing was saved or changed just now.**"
 # A sentence that says it is done: read loosely when a change is waiting, else only in words that a look-up ("it was last
-# done in May", "tacos is planned for Friday") does not use.
-CLAIM = re.compile(r"^\W*(saved|recorded|logged|added|removed|planned|done|took|marked)\b"
-                   r"|\b(i|i.ve|have|has|is|are|was|were|now|been|successfully)\b.{0,60}\b(saved|recorded|logged|added"
-                   r"|removed|taken off|planned|scheduled|marked|updated|undone|done)\b", re.I | re.S)
-PLAIN_CLAIM = re.compile(r"^\W*(saved|recorded|logged|added|removed|done)\b(?!.*:\s*$)|\b(i|i.ve|i have|been|(is|are) now"
-                         r"|successfully) (now |successfully )?(saved|recorded|logged|added|removed|taken|planned"
-                         r"|scheduled|marked|updated|undone)\b|\b(was|were) (saved|logged|added|removed)\b", re.I)
-NO_CLAIM = re.compile(r"\b(not|nothing|never|\w+n.t|once|until|if|when|will|would|should|can|cannot)\b|\?\W*$", re.I)
+# done in May", "tacos is planned for Friday") does not use. Each part of a sentence is read on its own: "it is logged,
+# and the next date will be worked out" is a claim (2026-12-29).
+VERB = r"(?:saved|recorded|logged|added|removed|taken off|planned|scheduled|marked|updated|undone|done)\b"
+OPENER = re.compile(r"\W*(?:(?:ok|okay|great|perfect|sure|alright|yes|thanks|got it|all set)\W+)*", re.I)
+HELPER = r"\b(?:i|i.ve|have|has|is|are|was|were|now|been|successfully|(?:it|that|all|everything).s)\b"
+CLAIM = re.compile(rf"^(?:{VERB}|took\b)|{HELPER}(?:(?!{HELPER}).){{0,60}}?\b{VERB}", re.I | re.S)
+PLAIN_CLAIM = re.compile(r"^(?:saved|recorded|logged|added|removed|done)\b(?!.*:\s*$)"
+                         rf"|\b(?:i|i.ve|i have|been|(?:is|are) now|successfully) (?:now |successfully |gone ahead and )?{VERB}"
+                         r"|\b(?:was|were) (?:saved|recorded|logged|added|removed)\b", re.I)
+PART = re.compile(r"[,;]\s|\s[-\u2013\u2014]\s|\u2014|\b(?:but|so|because|since|which|that)\b"
+                  rf"|\band\b(?!\s+(?:\w+ly )?{VERB})", re.I)
+SUBJECT = re.compile(r"(?<!of )\b(?:i|it|this|they|we|you|the|your)\b", re.I)
+NOT_DONE = re.compile(r"\b(?:no|not|none|nothing|never|\w+n['\u2019]t|to be|will|would|should|could|may|might|can|cannot"
+                      r"|must)\b|['\u2019]ll\b", re.I)  # between the claim's subject and its verb
+IF = re.compile(r"\b(?:once|until|unless|if|when|before|after|as soon as)\b", re.I)
+IS_NOW = re.compile(r"\b(?:is|are|it.s)\b(?!.*\b(?:now|been|successfully)\b)", re.I)  # "is saved", which an "if" can put off
+QUESTION = re.compile(r"\W*(?:has|have|is|are|was|were|did|do|does)\b.*\?\W*$", re.I | re.S)
 
 # Copied from the Homies' tools (each is pasted into Open WebUI on its own); a test keeps the copies the same.
 APPROVE = re.compile(r"\b(ok|okay|yes|yep|yeah|confirm|confirmed|approve|approved|go ahead|looks good|sounds good"
@@ -84,7 +93,20 @@ def missing(changes, answer):
 
 
 def is_claim(sentence, pattern=CLAIM):
-    return bool(pattern.search(sentence)) and not NO_CLAIM.search(sentence)
+    """Whether any part of the sentence says a change was made. A tool's preview ("This would record ...") never does."""
+    if PREVIEW_LINE.match(sentence.lstrip("*_`- ")) or QUESTION.match(sentence):
+        return False
+    sentence, start = sentence[OPENER.match(sentence).end():], 0
+    for end in [m.end() for m in PART.finditer(sentence)] + [len(sentence)]:
+        hit = pattern.search(sentence, start, end)
+        if hit:
+            subject = max([m.start() for m in SUBJECT.finditer(sentence, start, hit.start())], default=start)
+            said = sentence[subject:hit.end()]
+            put_off = IF.search(sentence[:end] if IS_NOW.search(said) else sentence[start:hit.start()])
+            if not NOT_DONE.search(said) and not put_off:
+                return True
+        start = end
+    return False
 
 
 def review(messages):

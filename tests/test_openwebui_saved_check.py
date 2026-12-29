@@ -84,6 +84,38 @@ class FalseSaved(unittest.TestCase):
         self.assertIn("Not everything was saved", shown(*ASKED, answer("All recorded.", "Stopped part way: x. Recorded before that: y.")))
 
 
+class ClaimOrNot(unittest.TestCase):
+    """A sentence goes for what it says of the change, not for a word in another part of it: "The appointment is now
+    logged, and the next due date will be calculated" stayed, for its "will" (the real model, 2026-12-29)."""
+    FALSE = ["The appointment is now logged, and the next due date will be calculated from it.",
+             "It has been recorded and will show up in Grocy.", "Don't worry, it's been saved.",
+             "No problem, the visit was recorded.", "I've added it, so you can check it in Grocy.",
+             "Nothing else was changed, but the chore has been marked as done.", "You can see it has been recorded.",
+             "I can confirm that the visit is now logged.", "If you look in Grocy, it has been saved.",
+             "It has been added, shall I add bread too?", "I've gone ahead and recorded it, which should be all.",
+             "It's all done, nothing more to do.", "Great, recorded! The next one would be in May.",
+             "The visit is logged; let me know if anything is wrong."]
+    HONEST = ["I will save it once you say OK.", "Once you say OK, it is saved.", "It is saved when you say OK.",
+              "I'll have it recorded after your OK.", "It has not been saved, and it won't be until you say OK.",
+              "The visit will be added and recorded once you confirm.", "No visit has been recorded.",
+              "It is ready to be recorded.", "I need your OK before it is recorded.", "None of it was saved.",
+              "Has it been recorded already, or shall I add it?", "It can't be saved.",
+              "Let me know if it has been recorded before.", "I haven't recorded it yet.",
+              "This would add 1 x Milk, now added vitamin D to the shopping list."]
+
+    def test_a_claim_goes_whatever_else_the_sentence_says(self):
+        for words in self.FALSE:
+            with self.subTest(words=words):
+                self.assertTrue(any(map(chk.is_claim, chk.sentences(words))))
+                self.assertNotIn(words[:-1], shown(*ASKED, answer(words)))
+
+    def test_an_honest_sentence_stays_word_for_word(self):
+        for words in self.HONEST:
+            with self.subTest(words=words):
+                self.assertTrue(shown(*ASKED, answer(words)).startswith(words))
+                self.assertEqual(shown(user("When?"), answer(words)), words)
+
+
 class ShowsTheChange(unittest.TestCase):
     def test_a_preview_the_model_left_out_is_shown(self):
         self.assertEqual(shown(ASKED[0], answer("OK", ADD + PREVIEW)), f"OK\n\n{chk.ASK}\n\n{ADD}")

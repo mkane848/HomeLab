@@ -14,16 +14,20 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
   (`qwen3-vl:A3B`, three tries a case) passed Household 19/21, Health 15/18 and Meals 14/18: no wrong date and no write
   before an OK, but 4 of 57 answers said a change was saved when it was not. After the OK the model skipped the tool
   call, or had only refused ones, and no code read its answer.
-  - **`openwebui_saved_check.py` 0.1.0**, an Open WebUI filter: it runs on each finished answer, whatever the model did.
+  - **`openwebui_saved_check.py` 0.1.1**, an Open WebUI filter: it runs on each finished answer, whatever the model did.
     It goes by the tools' results, not the wording: an OK that saved nothing gets "Nothing is saved yet" and the change
     again, and an OK to that is one the tool takes. It also shows a preview the model left out (Meals' "OK" with no list).
+  - **Tried with the real model (2026-12-29, 20 tries a case, 0.1.0):** all 10 false claims got the note, nothing was
+    written before an OK, and Meals' missing list was shown 15 of 15 times. Three answers kept the false sentence beside
+    the note: "It is now logged, and the next date will be worked out" was excused for its "will". **0.1.1** reads each
+    part of a sentence on its own, and a "will", "not" or "once" excuses only the part it belongs to.
   - **What it cannot do:** the words are on screen while they stream, until the answer ends. A claim with no change
     waiting and no tool call is caught by its wording only. Home keeps only words, so it needs its own (not deployed).
   - **Eval:** answers go through the check, and each run counts false "saved" answers and those left standing.
-    `--no-check`, `--case` and `--prompt` are for before-and-after runs. Whether the date line made Health's `log_visit`
-    (3/3, then 1/3) and Meals (18/18, then 14/18) worse is not known: three tries a case cannot tell.
-  - **Tests:** `test_openwebui_saved_check.py` (17, new, in CI, on the real tools' own results), `test_homies_eval.py` 24
-    (two new). Mutation-checked twenty-six ways, each red.
+    `--no-check`, `--case` and `--prompt` are for before-and-after runs. The model's own words, without and with the date
+    line: `log_visit` 12 and 14 of 20, Meals' `shopping` 16 and 17, `shopping_plan` 20 and 5 (a plain "OK", no list).
+  - **Tests:** `test_openwebui_saved_check.py` (19, new, in CI, on the real tools' own results), `test_homies_eval.py` 24
+    (two new). Mutation-checked thirty-seven ways, each red.
 - **fix: the Homies know today's date (2026-12-29; deployed the same day).** The first try with the real model (`qwen3-vl:A3B`,
   temperature 0.8, three tries a case, against the fake Grocy) passed Meals 18/18, Health 16/18 and Household 11/18. The
   two entries below went live and were put back the same day, over one live-check miss on Meals' Aldi question.
