@@ -10,7 +10,21 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
-- **fix: the Homies know today's date (2026-12-29; not deployed).** The first try with the real model (`qwen3-vl:A3B`,
+- **fix: no Homie says "saved" when nothing was (2026-12-29; not deployed).** With the entry below live, the real model
+  (`qwen3-vl:A3B`, three tries a case) passed Household 19/21, Health 15/18 and Meals 14/18: no wrong date and no write
+  before an OK, but 4 of 57 answers said a change was saved when it was not. After the OK the model skipped the tool
+  call, or had only refused ones, and no code read its answer.
+  - **`openwebui_saved_check.py` 0.1.0**, an Open WebUI filter: it runs on each finished answer, whatever the model did.
+    It goes by the tools' results, not the wording: an OK that saved nothing gets "Nothing is saved yet" and the change
+    again, and an OK to that is one the tool takes. It also shows a preview the model left out (Meals' "OK" with no list).
+  - **What it cannot do:** the words are on screen while they stream, until the answer ends. A claim with no change
+    waiting and no tool call is caught by its wording only. Home keeps only words, so it needs its own (not deployed).
+  - **Eval:** answers go through the check, and each run counts false "saved" answers and those left standing.
+    `--no-check`, `--case` and `--prompt` are for before-and-after runs. Whether the date line made Health's `log_visit`
+    (3/3, then 1/3) and Meals (18/18, then 14/18) worse is not known: three tries a case cannot tell.
+  - **Tests:** `test_openwebui_saved_check.py` (16, new, in CI, on the real tools' own results), `test_homies_eval.py` 24
+    (two new). Mutation-checked twenty-four ways, each red.
+- **fix: the Homies know today's date (2026-12-29; deployed the same day).** The first try with the real model (`qwen3-vl:A3B`,
   temperature 0.8, three tries a case, against the fake Grocy) passed Meals 18/18, Health 16/18 and Household 11/18. The
   two entries below went live and were put back the same day, over one live-check miss on Meals' Aldi question.
   - **No prompt gave the date.** Asked to log a chore done today, the model showed 2024-05-16, got the OK and recorded
@@ -26,7 +40,7 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
     traced, so whether these changes fix them is for the next run to show.
   - **Tests:** seven new, mutation-checked seventeen ways, each red. The prompt's "do not ask for it" line can only be
     tested with the real model: the eval's `purchase` case.
-- **fix: Health and Meals also need the change shown before the OK (2026-12-29; not deployed).** The same gap as in the
+- **fix: Health and Meals also need the change shown before the OK (2026-12-29; deployed the same day).** The same gap as in the
   house agent's tool (next entry): "ok, plan tacos tomorrow" passed the word check, so a call that skipped the preview
   wrote at once. **Health 0.2.1, Meals 0.1.2:** the same check, for all five of their writes. Meals' shopping is checked
   line by line, so one OK still covers two stores' lists.
@@ -36,7 +50,7 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
     `test_homies_eval.py` 20 (three new; one fails when the check's three copies differ). Mutation-checked eighteen ways,
     each red: the check taken out of each of the ten writes, the OK and what was shown each ignored in Health and Meals,
     one copy changed alone, Meals' list checked as a whole, the eval's timing check and its tool results dropped.
-- **fix: the house agent's everyday writes wait for the user's OK (2026-12-29; not deployed).** Adding to or taking off
+- **fix: the house agent's everyday writes wait for the user's OK (2026-12-29; deployed the same day).** Adding to or taking off
   the shopping list, recording a purchase, saving a receipt item number and marking a chore done were written at once;
   the tool is older than Homies rule 2 (#293, the owner's choice: guard all five). **Tool 0.4.0:** each returns what it
   would do, and writes only when called again with `confirm=true` after a last message that is an OK, as receipts, undo,
