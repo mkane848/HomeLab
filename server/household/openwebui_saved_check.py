@@ -101,8 +101,11 @@ def review(messages):
     due = []  # what the user just said OK to
     if user_said_ok(chat):
         earlier = chat[asked[-2] + 1 if len(asked) > 1 else 0:asked[-1]]
-        due = previews(results_of(earlier)) or [c for m in earlier if m.get("role") == "assistant"
-                                                for c in shown_in_words(text_of(m))]
+        before = results_of(earlier)
+        last_save = max((i for i, r in enumerate(before) if SAVED.match(r)), default=-1)
+        due = previews(before[last_save + 1:])  # what was shown before a save may be what it saved: never offer it twice
+        if not due and last_save < 0:
+            due = [c for m in earlier if m.get("role") == "assistant" for c in shown_in_words(text_of(m))]
     if saved:
         if len(saved) < len(due):
             return is_claim, "**Only this was saved:**\n\n" + "\n\n".join(saved) + "\n\nAsk again for the rest."

@@ -26,8 +26,8 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
   - **Eval:** answers go through the check, and each run counts false "saved" answers and those left standing.
     `--no-check`, `--case` and `--prompt` are for before-and-after runs. Whether the date line made Health's `log_visit`
     (3/3, then 1/3) and Meals (18/18, then 14/18) worse is not known: three tries a case cannot tell.
-  - **Tests:** `test_openwebui_saved_check.py` (16, new, in CI, on the real tools' own results), `test_homies_eval.py` 24
-    (two new). Mutation-checked twenty-four ways, each red.
+  - **Tests:** `test_openwebui_saved_check.py` (17, new, in CI, on the real tools' own results), `test_homies_eval.py` 24
+    (two new). Mutation-checked twenty-six ways, each red.
 - **fix: the Homies know today's date (2026-12-29; deployed the same day).** The first try with the real model (`qwen3-vl:A3B`,
   temperature 0.8, three tries a case, against the fake Grocy) passed Meals 18/18, Health 16/18 and Household 11/18. The
   two entries below went live and were put back the same day, over one live-check miss on Meals' Aldi question.

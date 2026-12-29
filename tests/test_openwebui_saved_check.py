@@ -102,6 +102,10 @@ class LeftAlone(unittest.TestCase):
     def test_a_no(self):
         self.same(*ASKED[:2], user("No, leave it."), answer("OK, I left it as it is."))
 
+    def test_thanks_after_a_save_does_not_offer_it_again(self):
+        done = answer(f"{ADD} Added.", ADD + PREVIEW, SAVED)  # shown again and saved in one turn
+        self.same(*ASKED, done, user("ok thanks"), answer("You're welcome!"))
+
     def test_answers_to_questions(self):
         for words in ("Tacos is planned for Friday.", "- Test filter: last done 2026-10-01", "It was bought on May 3.",
                       "Alex's dentist visit is scheduled for Monday.", "Recorded purchases:", "It has not been recorded."):
