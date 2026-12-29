@@ -115,9 +115,9 @@ the record's person and kind (case does not matter).
 
 ## Later
 
-- **The baby.** After the birth: a person's rows and "Book: <name> well visit" chores, with the visit schedule taken
-  from a pediatric source (e.g. the American Academy of Pediatrics' periodicity schedule), fetched and cited then, not
-  guessed now.
+- **A new family member.** The well-visit schedule, the two rows to fill in and the four changes to make as the gaps
+  grow are ready in [well-visits.md](well-visits.md), from the American Academy of Pediatrics' own pages. Left for the
+  owner: the name, the birth date and the provider, on the server.
 - **Its own calendar.** Appointments come due in the phones' calendar through Grocy's iCal link already (phase 1). A
   separate Health calendar is not planned.
 

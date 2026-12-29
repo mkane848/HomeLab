@@ -51,6 +51,10 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
     each red: the check taken out of each of the seven writes; `confirm`, the OK, what was shown, which turn it was shown
     in, the tool's results, the answer's words and Home's addition each ignored.
   - **Not yet:** no real model has been asked. The eval on the server and a try in the live chat come with the deploy.
+- **docs: well visits for a new family member (2026-12-29).** [well-visits.md](well-visits.md): the American Academy of
+  Pediatrics' visit ages, fetched and cited (#294), as one "Book:" chore whose period changes four times. The CSV rows
+  have blanks for the name, birth date and provider, which stay on the server. The row and the four changes were checked
+  against Grocy's due-date formula, not yet on the live Grocy.
 - **fix: Meals answers "what do we need from a store?" with `shopping_for` (2026-12-18).** The live check's
   "What do we need from Aldi for this week's plan?" called `week_plan` and `what_can_we_make` instead, and never
   worked out the shopping: 9 of 15 times through Open WebUI. **Prompt:** a what-to-buy question calls `shopping_for`
