@@ -6,8 +6,11 @@ it is not installed, since Open WebUI provides it and the tests only need Field 
 """
 import asyncio
 import datetime as dt
+import functools
+import inspect
 import json
 import os
+import re
 import sys
 import threading
 import types
@@ -147,6 +150,10 @@ class FakeGrocy:
         self.server.shutdown()
         self.server.server_close()
 
+    def writes(self):
+        """(method, path, body) of every write, as tests/homies_eval.py reads it from each Homie's fake."""
+        return [c[:3] for c in self.posts()]
+
     def posts(self, prefix=""):
         return [c for c in self.calls if c[0] == "POST" and c[1].startswith("/api" + prefix)]
 
@@ -169,23 +176,23 @@ class ToolTest(unittest.TestCase):
 
     def test_exact_name_wins_over_substring(self):
         self.g.objects["products"].append({"id": 15, "name": "Test milk powder", "shopping_location_id": None, "location_id": 1})
-        out = run(self.t.add_to_shopping_list("test MILK"))
+        out = run(self.t.add_to_shopping_list("test MILK", confirm=True))
         self.assertEqual(out, "Added 1 x Test milk to the shopping list.")
         self.assertEqual(self.g.posts("/stock/shoppinglist/add-product")[0][2]["product_id"], 14)
 
     def test_single_substring_match_is_used(self):
-        out = run(self.t.add_to_shopping_list("mango", 2))
+        out = run(self.t.add_to_shopping_list("mango", 2, confirm=True))
         self.assertEqual(out, "Added 2 x Test mangoes to the shopping list.")
 
     def test_ambiguous_name_asks_and_writes_nothing(self):
-        out = run(self.t.add_to_shopping_list("cheese"))
+        out = run(self.t.add_to_shopping_list("cheese", confirm=True))
         self.assertIn("matches 2 products", out)
         self.assertIn("Test cheese, blueberry", out)
         self.assertTrue(out.endswith("Which one?"), out)
         self.assertEqual(self.g.posts(), [])
 
     def test_unknown_name_says_so_and_writes_nothing(self):
-        out = run(self.t.record_purchase("caviar"))
+        out = run(self.t.record_purchase("caviar", confirm=True))
         self.assertEqual(out, "Could not do that: no product is called 'caviar'.")
         self.assertEqual(self.g.posts(), [])
 
@@ -193,7 +200,7 @@ class ToolTest(unittest.TestCase):
 
     def test_store_list_has_its_items_and_any_store_items_only(self):
         for p in ("Test mangoes", "Test bread", "Test milk"):
-            run(self.t.add_to_shopping_list(p))
+            run(self.t.add_to_shopping_list(p, confirm=True))
         out = run(self.t.shopping_list("store a"))
         self.assertIn("Shopping list for Store A, 2 item(s)", out)
         self.assertIn("Test mangoes x1 [Store A]", out)
@@ -202,20 +209,20 @@ class ToolTest(unittest.TestCase):
         self.assertIn("Test milk x1 [Store B]", run(self.t.shopping_list()))
 
     def test_done_items_are_not_shown(self):
-        run(self.t.add_to_shopping_list("Test bread"))
+        run(self.t.add_to_shopping_list("Test bread", confirm=True))
         self.g.objects["shopping_list"][0]["done"] = 1
         self.assertEqual(run(self.t.shopping_list()), "The shopping list is empty.")
 
     def test_remove_takes_it_off_and_reports_when_absent(self):
-        run(self.t.add_to_shopping_list("Test bread", 3))
-        self.assertEqual(run(self.t.remove_from_shopping_list("bread")), "Took Test bread off the shopping list.")
+        run(self.t.add_to_shopping_list("Test bread", 3, confirm=True))
+        self.assertEqual(run(self.t.remove_from_shopping_list("bread", confirm=True)), "Took Test bread off the shopping list.")
         self.assertEqual(self.g.posts("/stock/shoppinglist/remove-product")[0][2]["product_amount"], 3.0)
-        self.assertEqual(run(self.t.remove_from_shopping_list("bread")), "Test bread is not on the shopping list.")
+        self.assertEqual(run(self.t.remove_from_shopping_list("bread", confirm=True)), "Test bread is not on the shopping list.")
 
     # --- purchases: dated by Grocy, tied to a store, and the list left alone
 
     def test_purchase_posts_the_named_store(self):
-        out = run(self.t.record_purchase("Test bread", 2, "Store B"))
+        out = run(self.t.record_purchase("Test bread", 2, "Store B", confirm=True))
         self.assertEqual(out, "Recorded 2 x Test bread bought today at Store B.")
         (_, path, body, _), = self.g.posts("/stock/products/")
         self.assertEqual(path, "/api/stock/products/11/add")
@@ -223,16 +230,16 @@ class ToolTest(unittest.TestCase):
                                 "shopping_location_id": 2})
 
     def test_purchase_defaults_to_the_products_store(self):
-        run(self.t.record_purchase("mangoes"))
+        run(self.t.record_purchase("mangoes", confirm=True))
         self.assertEqual(self.g.posts("/stock/products/")[0][2]["shopping_location_id"], 1)
 
     def test_purchase_of_an_any_store_product_with_no_store_sends_none(self):
-        self.assertEqual(run(self.t.record_purchase("Test bread")), "Recorded 1 x Test bread bought today.")
+        self.assertEqual(run(self.t.record_purchase("Test bread", confirm=True)), "Recorded 1 x Test bread bought today.")
         self.assertNotIn("shopping_location_id", self.g.posts("/stock/products/")[0][2])
 
     def test_purchase_does_not_touch_the_shopping_list(self):
-        run(self.t.add_to_shopping_list("Test bread"))
-        run(self.t.record_purchase("Test bread", 1, "Store A"))
+        run(self.t.add_to_shopping_list("Test bread", confirm=True))
+        run(self.t.record_purchase("Test bread", 1, "Store A", confirm=True))
         self.assertEqual(self.g.posts("/stock/shoppinglist/remove-product"), [])
 
     # --- stock and chores
@@ -262,11 +269,82 @@ class ToolTest(unittest.TestCase):
         self.assertNotIn("Test spigots", out)
 
     def test_complete_chore_today_and_on_a_date(self):
-        self.assertEqual(run(self.t.complete_chore("filter")), f"Recorded 'Test filter' as done on {TODAY.isoformat()}.")
-        run(self.t.complete_chore("Test spigots", "2026-11-01"))
+        self.assertEqual(run(self.t.complete_chore("filter", confirm=True)), f"Recorded 'Test filter' as done on {TODAY.isoformat()}.")
+        run(self.t.complete_chore("Test spigots", "2026-11-01", confirm=True))
         bodies = [c[2] for c in self.g.posts("/chores/")]
         self.assertEqual(bodies[1], {"tracked_time": "2026-11-01 12:00:00"})
-        self.assertIn("is not a date", run(self.t.complete_chore("filter", "last tuesday")))
+        self.assertIn("is not a date", run(self.t.complete_chore("filter", "last tuesday", confirm=True)))
+
+    # --- Homies rule 2 (docs/homies.md): the five everyday writes show first, and write only after the user's OK (#293)
+
+    # tool, arguments, what the preview says, the one write it makes (path, body)
+    EVERYDAY = [
+        ("add_to_shopping_list", {"product": "mango", "amount": 2, "note": "the dried ones"},
+         "add 2 x Test mangoes (the dried ones) to the shopping list", "/api/stock/shoppinglist/add-product",
+         {"product_id": 10, "list_id": 1, "product_amount": 2.0, "note": "the dried ones"}),
+        ("remove_from_shopping_list", {"product": "milk"}, "take 3 x Test milk off the shopping list",
+         "/api/stock/shoppinglist/remove-product", {"product_id": 14, "list_id": 1, "product_amount": 3.0}),
+        ("record_purchase", {"product": "mango", "amount": 2, "total_paid": 17.98, "location": "Fridge", "date": DAY},
+         f"record 2 x Test mangoes bought {DAY} at Store A for 17.98, put in Fridge", "/api/stock/products/10/add",
+         {"amount": 2.0, "transaction_type": "purchase", "best_before_date": "2999-12-31", "shopping_location_id": 1,
+          "price": 8.99, "location_id": 2, "purchased_date": DAY}),
+        ("save_receipt_code", {"product": "bread", "code": "4444444", "store": "Store A"},
+         "save 4444444 at Store A as Test bread", "/api/objects/product_barcodes",
+         {"product_id": 11, "barcode": "4444444", "shopping_location_id": 1, "note": "receipt item number"}),
+        ("complete_chore", {"chore": "filter"}, f"record 'Test filter' as done on {TODAY.isoformat()}",
+         "/api/chores/30/execute", {"tracked_time": TODAY.isoformat() + " 12:00:00"}),
+    ]
+
+    def everyday(self):
+        """Each everyday write in turn: a call(**extra) on it, its preview and the write it should make."""
+        self.g.objects["shopping_list"] = [{"id": 1, "shopping_list_id": 1, "product_id": 14, "amount": 3, "note": "", "done": 0}]
+        for name, args, preview, path, body in self.EVERYDAY:
+            yield functools.partial(self.use, name, **args), preview, path, body
+
+    def use(self, name, **kw):
+        return run(getattr(self.t, name)(**kw))
+
+    def test_everyday_writes_show_first_and_write_nothing(self):
+        for call, preview, _, _ in self.everyday():
+            # Without confirm even an OK in the chat is not enough: it was given to something else.
+            for kw in ({}, {"__messages__": [{"role": "user", "content": "OK"}]}):
+                out = call(**kw)
+                self.assertTrue(out.startswith(f"This would {preview}. Nothing written yet. Show the user"), out)
+                self.assertEqual(self.g.writes(), [])
+
+    def test_everyday_writes_need_the_users_ok(self):
+        for call, preview, _, _ in self.everyday():
+            for said in ("Add it to the record", "Yes, but make it 3", "no", "OK, wait", ""):
+                out = call(confirm=True, __messages__=[{"role": "user", "content": "OK"},
+                                                       {"role": "assistant", "content": "Shall I?"},
+                                                       {"role": "user", "content": said}])
+                self.assertIn(f"This would {preview}. Nothing written yet. The user's last message is not an OK", out, said)
+                self.assertEqual(self.g.writes(), [], said)
+
+    def test_everyday_writes_happen_once_after_the_ok(self):
+        for call, _, path, body in self.everyday():
+            before = len(self.g.writes())
+            out = call(confirm=True, __messages__=[{"role": "assistant", "content": "Shall I?"},
+                                                   {"role": "user", "content": "Yes, go ahead"}])
+            self.assertNotIn("This would", out)
+            self.assertEqual(self.g.writes()[before:], [("POST", path, body)])
+
+    def test_one_ok_covers_several_items(self):
+        ok = [{"role": "assistant", "content": "Add mangoes and bread?"}, {"role": "user", "content": "yes"}]
+        for p in ("mango", "bread"):
+            run(self.t.add_to_shopping_list(p, confirm=True, __messages__=ok))
+        self.assertEqual([b["product_id"] for _, _, b in self.g.writes()], [10, 11])
+
+    def test_every_tool_that_writes_takes_confirm(self):
+        # A write added later without the OK fails here: whatever posts to Grocy must be one of these, each with confirm.
+        src = inspect.getsource(tool.Tools)
+        tools = {n: body for n, body in re.findall(r"    async def ([a-z]\w*)\((.*?)(?=\n    async def |\Z)", src, re.S)}
+        writers = {n for n, body in tools.items() if '_call("POST"' in body}
+        self.assertEqual(writers, {e[0] for e in self.EVERYDAY} | {"record_receipt", "undo_last_purchase"})
+        for n in writers:
+            params = inspect.signature(getattr(tool.Tools, n)).parameters
+            self.assertIs(params["confirm"].default, False, n)
+            self.assertIn("__messages__", params, n)
 
     # --- errors as sentences, and the key kept out of every result
 
@@ -313,20 +391,20 @@ class ToolTest(unittest.TestCase):
         self.assertIn("- 3333333: unknown at Store A", run(self.t.find_by_receipt_code("3333333", "Store A")))
 
     def test_save_code_then_it_matches(self):
-        self.assertEqual(run(self.t.save_receipt_code("bread", " 4444444 ", "Store A")), "Saved: 4444444 at Store A is Test bread.")
+        self.assertEqual(run(self.t.save_receipt_code("bread", " 4444444 ", "Store A", confirm=True)), "Saved: 4444444 at Store A is Test bread.")
         (_, path, body, _), = self.g.posts("/objects/product_barcodes")
         self.assertEqual(body, {"product_id": 11, "barcode": "4444444", "shopping_location_id": 1, "note": "receipt item number"})
         self.assertIn("- 4444444: Test bread", run(self.t.find_by_receipt_code("4444444", "Store A")))
 
     def test_save_code_will_not_overwrite_another_products_code(self):
-        out = run(self.t.save_receipt_code("bread", "1111111", "Store A"))
+        out = run(self.t.save_receipt_code("bread", "1111111", "Store A", confirm=True))
         self.assertIn("already saved as Test mangoes", out)
         self.assertEqual(self.g.posts("/objects/product_barcodes"), [])
-        self.assertIn("already saved as Test mangoes", run(self.t.save_receipt_code("mangoes", "1111111", "Store A")))
+        self.assertIn("already saved as Test mangoes", run(self.t.save_receipt_code("mangoes", "1111111", "Store A", confirm=True)))
         self.assertEqual(self.g.posts("/objects/product_barcodes"), [])
 
     def test_purchase_with_price_location_and_date(self):
-        out = run(self.t.record_purchase("mangoes", 2, "Store A", 17.98, "Fridge", DAY))
+        out = run(self.t.record_purchase("mangoes", 2, "Store A", 17.98, "Fridge", DAY, confirm=True))
         self.assertEqual(out, f"Recorded 2 x Test mangoes bought {DAY} at Store A for 17.98, put in Fridge.")
         body = self.g.posts("/stock/products/")[0][2]
         self.assertEqual(body["price"], 8.99)  # per unit
@@ -334,30 +412,30 @@ class ToolTest(unittest.TestCase):
         self.assertEqual(body["purchased_date"], DAY)
 
     def test_purchase_today_sends_no_date_and_no_price_when_unknown(self):
-        run(self.t.record_purchase("mangoes"))
+        run(self.t.record_purchase("mangoes", confirm=True))
         body = self.g.posts("/stock/products/")[0][2]
         self.assertNotIn("purchased_date", body)
         self.assertNotIn("price", body)
         self.assertNotIn("location_id", body)
 
     def test_purchase_rejects_a_bad_date_or_amount(self):
-        self.assertIn("is not a date", run(self.t.record_purchase("mangoes", 1, "", 0, "", "yesterday")))
-        self.assertIn("more than 0", run(self.t.record_purchase("mangoes", 0)))
+        self.assertIn("is not a date", run(self.t.record_purchase("mangoes", 1, "", 0, "", "yesterday", confirm=True)))
+        self.assertIn("more than 0", run(self.t.record_purchase("mangoes", 0, confirm=True)))
         self.assertEqual(self.g.posts(), [])
 
     def test_purchase_date_guard(self):
         ago = lambda n: (TODAY - dt.timedelta(days=n)).isoformat()
-        self.assertIn("looks wrong", run(self.t.record_purchase("mangoes", 1, "", 0, "", ago(-1))))  # tomorrow
-        self.assertIn("looks wrong", run(self.t.record_purchase("mangoes", 1, "", 0, "", ago(61))))
-        self.assertIn("looks wrong", run(self.t.record_purchase("mangoes", 1, "", 0, "", "2023-10-15")))  # the invented one
+        self.assertIn("looks wrong", run(self.t.record_purchase("mangoes", 1, "", 0, "", ago(-1), confirm=True)))  # tomorrow
+        self.assertIn("looks wrong", run(self.t.record_purchase("mangoes", 1, "", 0, "", ago(61), confirm=True)))
+        self.assertIn("looks wrong", run(self.t.record_purchase("mangoes", 1, "", 0, "", "2023-10-15", confirm=True)))  # the invented one
         self.assertEqual(self.g.posts(), [])
-        self.assertIn(f"bought {ago(60)}", run(self.t.record_purchase("mangoes", 1, "", 0, "", ago(60))))
-        self.assertIn(f"bought {DAY}", run(self.t.record_purchase("mangoes", 1, "", 0, "", US_DAY)))
+        self.assertIn(f"bought {ago(60)}", run(self.t.record_purchase("mangoes", 1, "", 0, "", ago(60), confirm=True)))
+        self.assertIn(f"bought {DAY}", run(self.t.record_purchase("mangoes", 1, "", 0, "", US_DAY, confirm=True)))
 
     # --- names: a plural finds the singular
 
     def test_plural_falls_back_to_the_singular(self):
-        out = run(self.t.record_purchase("cheeses"))
+        out = run(self.t.record_purchase("cheeses", confirm=True))
         self.assertIn("matches 2 products", out)  # asks, as for "cheese"
         self.assertIn("Test mangoes", run(self.t.find_products("mangoess")))  # "es" then "s"
         self.assertEqual(run(self.t.stock("milks")), "Test milk: 0 in stock, kept in Fridge.")

@@ -10,6 +10,7 @@ Run:  python3 -m unittest -v tests/test_openwebui_home_pipe.py   (standard libra
 it is not installed, as in tests/test_openwebui_grocy_tool.py)
 """
 import asyncio
+import functools
 import json
 import os
 import sys
@@ -34,6 +35,7 @@ except ImportError:
     sys.modules["pydantic"] = stub
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server", "household"))
+import openwebui_grocy_tool as grocy  # noqa: E402
 import openwebui_home_pipe as home  # noqa: E402
 
 
@@ -126,6 +128,20 @@ class Relay(unittest.TestCase):
         run(home.relay(complete, self.tools, "", [{"role": "user", "content": "buy milk"}]))
         self.assertEqual(self.ran, [])
         self.assertIn("No tool named record_purchase", seen[1][0][-1]["content"])
+
+    def test_a_write_waits_for_the_ok_through_home(self):
+        # The real Household tool, its Grocy calls recorded, with the chat bound as Pipe.pipe binds it (__messages__).
+        written, t = [], grocy.Tools()
+        t._call = lambda method, path, body=None: [{"id": 14, "name": "Test milk"}] if method == "GET" else written.append(body)
+        steps = [{"tool_calls": [call("add", {"product": "milk", "confirm": True})]}, {"content": "Add milk?"}]
+        chat = [{"role": "user", "content": "add milk"}]
+        for more, writes in (([], 0), ([said("(Household) Add milk?"), {"role": "user", "content": "yes"}], 1)):
+            chat += more
+            convo = home.strip_tags(chat)
+            add = functools.partial(t.add_to_shopping_list, __messages__=convo)
+            complete, _ = self.scripted(*steps)
+            run(home.relay(complete, {"add": {"spec": {"name": "add"}, "callable": add}}, "", convo))
+            self.assertEqual(len(written), writes)
 
     def test_a_failing_tool_is_reported_to_the_model(self):
         async def broken():

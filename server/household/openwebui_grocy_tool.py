@@ -1,7 +1,7 @@
 """
 title: Grocy (household tracker)
 author: HomeLab
-version: 0.3.6
+version: 0.4.0
 description: Read and change the household's Grocy: products, stock, purchases and receipts, the shopping list and chores.
 """
 # Phase 2 of docs/household-assistant.md; runbook docs/household/phase2-chat.md.
@@ -208,9 +208,19 @@ class Tools:
                              f"{MAX_BACK_DAYS} days ago). Ask the user for the date")
         return day
 
-    def _purchase(self, p, amount, store, total_paid, location, day):
-        """Put one purchase into stock. p, store and location are Grocy objects (store and location may be None);
-        returns the sentence parts (store, paid, put) for the reply."""
+    @staticmethod
+    def _ask_first(what, confirm, messages):
+        """Homies rule 2 (docs/homies.md), for every write that is not a receipt or an undo: None when it may be written
+        now, else the preview to return instead. what: the change, as in "This would <what>."."""
+        if confirm and user_said_ok(messages):
+            return None
+        held = " The user's last message is not an OK, so nothing was written." if confirm else ""
+        return (f"This would {what}. Nothing written yet.{held} Show the user what it would do and ask; call again with "
+                "confirm=true only after they say OK.")
+
+    def _purchase_parts(self, p, amount, store, total_paid, location, day):
+        """What one purchase would post to Grocy, and the sentence parts that say it: (body, where, paid, put). Writes
+        nothing. p, store and location are Grocy objects (store and location may be None)."""
         if float(amount) <= 0:
             raise GrocyError(f"the amount must be more than 0, not {amount}")
         # Grocy's "never overdue" date. Without one it uses the product's default best-before days, 0 for every
@@ -232,9 +242,8 @@ class Tools:
             put = f", put in {location['name']}"
         if day != dt.date.today():
             body["purchased_date"] = day.isoformat()
-        self._call("POST", f"/stock/products/{int(p['id'])}/add", body)
         paid = f" for {float(total_paid):.2f}" if float(total_paid) > 0 else ""
-        return where, paid, put
+        return body, where, paid, put
 
     def _purchases(self, product_id):
         """The product's purchases in the stock log that are not undone, newest recorded first."""
@@ -309,24 +318,31 @@ class Tools:
             return f"Shopping list{where}, {len(lines)} item(s):\n" + "\n".join(sorted(lines, key=str.lower))
         return self._run(go)
 
-    async def add_to_shopping_list(self, product: str, amount: float = 1, note: str = "") -> str:
+    async def add_to_shopping_list(self, product: str, amount: float = 1, note: str = "", confirm: bool = False,
+                                   __messages__: list = None) -> str:
         """
-        Add a product to the shopping list.
+        Add a product to the shopping list. First call without confirm and show the user what it says; call again with confirm=true only after they say OK. For several products, call it once for each, then ask for one OK for all of them.
         :param product: the product's name
         :param amount: how many, default 1
         :param note: optional note, e.g. "the big tub"
+        :param confirm: false shows what would be added and writes nothing; true writes it, only after the user has said OK to exactly this
         """
         def go():
             p = self._resolve("products", product, "product")
+            noted = f" ({note.strip()})" if note.strip() else ""
+            ask = self._ask_first(f"add {self._num(amount)} x {p['name']}{noted} to the shopping list", confirm, __messages__)
+            if ask:
+                return ask
             self._call("POST", "/stock/shoppinglist/add-product",
                        {"product_id": int(p["id"]), "list_id": SHOPPING_LIST_ID, "product_amount": float(amount), "note": note})
             return f"Added {self._num(amount)} x {p['name']} to the shopping list."
         return self._run(go)
 
-    async def remove_from_shopping_list(self, product: str) -> str:
+    async def remove_from_shopping_list(self, product: str, confirm: bool = False, __messages__: list = None) -> str:
         """
-        Take a product off the shopping list.
+        Take a product off the shopping list. First call without confirm and show the user what it says; call again with confirm=true only after they say OK. For several products, call it once for each, then ask for one OK for all of them.
         :param product: the product's name
+        :param confirm: false shows what would come off and writes nothing; true writes it, only after the user has said OK to exactly this
         """
         def go():
             p = self._resolve("products", product, "product")
@@ -335,30 +351,40 @@ class Tools:
             if not on:
                 return f"{p['name']} is not on the shopping list."
             amount = sum(float(i.get("amount") or 0) for i in on) or 1
+            ask = self._ask_first(f"take {self._num(amount)} x {p['name']} off the shopping list", confirm, __messages__)
+            if ask:
+                return ask
             self._call("POST", "/stock/shoppinglist/remove-product",
                        {"product_id": int(p["id"]), "list_id": SHOPPING_LIST_ID, "product_amount": amount})
             return f"Took {p['name']} off the shopping list."
         return self._run(go)
 
     async def record_purchase(self, product: str, amount: float = 1, store: str = "", total_paid: float = 0,
-                              location: str = "", date: str = "") -> str:
+                              location: str = "", date: str = "", confirm: bool = False,
+                              __messages__: list = None) -> str:
         """
-        Record that a product was bought: it goes into stock with the date, the store, what was paid and where it is kept. It does not change the shopping list.
+        Record that a product was bought: it goes into stock with the date, the store, what was paid and where it is kept. It does not change the shopping list. First call without confirm and show the user what it says; call again with confirm=true only after they say OK. For several products, call it once for each, then ask for one OK for all of them.
         :param product: the product's name
         :param amount: how many were bought, default 1
         :param store: where it was bought, e.g. "Costco"; empty means the product's usual store, if it has one
         :param total_paid: what the receipt line cost in total, after any discount on it; 0 if unknown
         :param location: where it was put away, e.g. "Garage Freezer"; empty means the product's usual place
         :param date: the purchase date, YYYY-MM-DD (e.g. the receipt's date); empty means today. Never guess it
+        :param confirm: false shows what would be recorded and writes nothing; true writes it, only after the user has said OK to exactly this
         """
         def go():
             p = self._resolve("products", product, "product")
             s = self._resolve("shopping_locations", store, "store") if store.strip() else None
             loc = self._resolve("locations", location, "location") if location.strip() else None
             day = self._date(date)
-            where, paid, put = self._purchase(p, amount, s, total_paid, loc, day)
+            body, where, paid, put = self._purchase_parts(p, amount, s, total_paid, loc, day)
             when = "today" if day == dt.date.today() else day.isoformat()
-            return f"Recorded {self._num(amount)} x {p['name']} bought {when}{where}{paid}{put}."
+            what = f"{self._num(amount)} x {p['name']} bought {when}{where}{paid}{put}"
+            ask = self._ask_first(f"record {what}", confirm, __messages__)
+            if ask:
+                return ask
+            self._call("POST", f"/stock/products/{int(p['id'])}/add", body)
+            return f"Recorded {what}."
         return self._run(go)
 
     async def last_purchases(self, product: str, count: int = 3) -> str:
@@ -420,12 +446,14 @@ class Tools:
             return f"Item numbers at {s['name']}:\n" + "\n".join(lines)
         return self._run(go)
 
-    async def save_receipt_code(self, product: str, code: str, store: str) -> str:
+    async def save_receipt_code(self, product: str, code: str, store: str, confirm: bool = False,
+                                __messages__: list = None) -> str:
         """
-        Remember that a receipt item number at a store is this product, so the next receipt matches it without asking. Use only after the user has confirmed the match.
+        Remember that a receipt item number at a store is this product, so the next receipt matches it without asking. First call without confirm and show the user what it says; call again with confirm=true only after they say OK. For several numbers, call it once for each, then ask for one OK for all of them.
         :param product: the product's name
         :param code: the item number printed on the receipt, e.g. "1234567"
         :param store: the store the receipt is from, e.g. "Costco"
+        :param confirm: false shows what would be saved and writes nothing; true writes it, only after the user has said OK to exactly this
         """
         def go():
             p = self._resolve("products", product, "product")
@@ -439,6 +467,9 @@ class Tools:
             if have:
                 other = self._names("products").get(have, f"product {have}")
                 raise GrocyError(f"{c} at {s['name']} is already saved as {other}; change it in Grocy if that is wrong")
+            ask = self._ask_first(f"save {c} at {s['name']} as {p['name']}", confirm, __messages__)
+            if ask:
+                return ask
             self._call("POST", "/objects/product_barcodes",
                        {"product_id": int(p["id"]), "barcode": c, "shopping_location_id": int(s["id"]), "note": "receipt item number"})
             return f"Saved: {c} at {s['name']} is {p['name']}."
@@ -537,7 +568,8 @@ class Tools:
                         log.remove(have[0])
                         already.append(i["product"]["name"])
                         continue
-                    self._purchase(i["product"], 1, s, i["paid"], None, day)
+                    body = self._purchase_parts(i["product"], 1, s, i["paid"], None, day)[0]
+                    self._call("POST", f"/stock/products/{int(i['product']['id'])}/add", body)
                     done.append(f"{i['product']['name']} {i['paid']:.2f}")
                 for code, p in given.items():
                     if known.get(code) != int(p["id"]) and any(i["code"] == code for i in keep):
@@ -593,11 +625,12 @@ class Tools:
             return f"Due by {limit.isoformat()}:\n" + "\n".join(r for _, r in sorted(rows))
         return self._run(go)
 
-    async def complete_chore(self, chore: str, date: str = "") -> str:
+    async def complete_chore(self, chore: str, date: str = "", confirm: bool = False, __messages__: list = None) -> str:
         """
-        Record that a chore was done.
+        Record that a chore was done. First call without confirm and show the user what it says; call again with confirm=true only after they say OK. For several chores, call it once for each, then ask for one OK for all of them.
         :param chore: the chore's name
         :param date: the day it was done, YYYY-MM-DD; empty means today
+        :param confirm: false shows what would be recorded and writes nothing; true writes it, only after the user has said OK to exactly this
         """
         def go():
             c = self._resolve("chores", chore, "chore")
@@ -607,6 +640,9 @@ class Tools:
                     day = dt.date.fromisoformat(date.strip())
                 except ValueError:
                     raise GrocyError(f"'{date}' is not a date like 2026-11-08") from None
+            ask = self._ask_first(f"record '{c['name']}' as done on {day.isoformat()}", confirm, __messages__)
+            if ask:
+                return ask
             self._call("POST", f"/chores/{int(c['id'])}/execute", {"tracked_time": day.isoformat() + " 12:00:00"})
             return f"Recorded '{c['name']}' as done on {day.isoformat()}."
         return self._run(go)
