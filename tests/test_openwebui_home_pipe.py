@@ -134,14 +134,20 @@ class Relay(unittest.TestCase):
         written, t = [], grocy.Tools()
         t._call = lambda method, path, body=None: [{"id": 14, "name": "Test milk"}] if method == "GET" else written.append(body)
         steps = [{"tool_calls": [call("add", {"product": "milk", "confirm": True})]}, {"content": "Add milk?"}]
-        chat = [{"role": "user", "content": "add milk"}]
-        for more, writes in (([], 0), ([said("(Household) Add milk?"), {"role": "user", "content": "yes"}], 1)):
-            chat += more
+        chat = [{"role": "user", "content": "ok, add milk"}]
+        for writes in (0, 1):
             convo = home.strip_tags(chat)
             add = functools.partial(t.add_to_shopping_list, __messages__=convo)
             complete, _ = self.scripted(*steps)
-            run(home.relay(complete, {"add": {"spec": {"name": "add"}, "callable": add}}, "", convo))
+            out = run(home.relay(complete, {"add": {"spec": {"name": "add"}, "callable": add}}, "", convo))
             self.assertEqual(len(written), writes)
+            chat += [said("(Household) " + out), {"role": "user", "content": "yes"}]
+        self.assertEqual(chat[1]["content"], "(Household) Add milk?\n\nThis would add 1 x Test milk to the shopping list.")
+
+    def test_an_answer_that_repeats_the_change_does_not_get_it_twice(self):
+        shown = "This would add 2 x Milk. Nothing written yet. Show the user that."
+        for answer in ("**This would add 2 x Milk.** OK?", "this would add 2 x milk.\nOK?"):
+            self.assertEqual(home.with_previews(answer, [shown, "Milk: 2 in stock."]), answer)
 
     def test_a_failing_tool_is_reported_to_the_model(self):
         async def broken():

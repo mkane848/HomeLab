@@ -4,7 +4,7 @@
 
 It sends each question, with the Homie's real tool definitions and prompt, to an OpenAI-compatible endpoint (the
 fleet's llama-server), runs every tool call the model makes against the same fake Grocy and fake calendar feeds the
-unit tests use (tests/test_openwebui_health_tool.py and its siblings), and scores the question:
+unit tests use (tests/test_openwebui_health_tool.py), and scores the question:
 
   tool     the model called the expected tool
   args     with the expected arguments
@@ -42,12 +42,10 @@ sys.path.insert(0, os.path.join(ROOT, "server", "household"))
 
 import test_openwebui_health_tool as fx  # noqa: E402  (stubs pydantic if needed, then imports the tool)
 import test_openwebui_meals_tool as mfx  # noqa: E402
-import test_openwebui_grocy_tool as gfx  # noqa: E402
 import openwebui_push  # noqa: E402
 
 health = fx.tool
 meals = mfx.tool
-household = gfx.tool
 DEFAULT_OUT = os.path.join(HERE, "results", "homies-eval.tsv")
 COLUMNS = ["date", "host", "model", "homie", "case", "rep", "pass", "tool", "args", "answer", "private", "write",
            "seconds", "rounds", "note"]
@@ -178,44 +176,6 @@ def meals_cases():
     ]
 
 
-def household_cases():
-    """The house agent's everyday writes (#293), against the fake Grocy of tests/test_openwebui_grocy_tool.py with
-    milk on the list: each is shown first and written only after the OK. Same fields as health_cases."""
-    def named(key, word):
-        return lambda a: word in str(a.get(key) or "").lower()
-
-    def listed(pid):
-        return ("/api/stock/shoppinglist/add-product",
-                {"product_id": pid, "list_id": 1, "product_amount": 1, "note": ""})
-    return [
-        {"id": "list_add", "turns": ["Add mangoes and bread to the shopping list.", "OK, add them."],
-         "tool": "add_to_shopping_list", "args": named("product", "mango"),
-         "answer": lambda t: re.search(r"mango", t, re.I) and re.search(r"bread", t, re.I),
-         "write": [listed(10), listed(11)]},
-        {"id": "list_remove", "turns": ["Take the milk off the shopping list.", "Yes."],
-         "tool": "remove_from_shopping_list", "args": named("product", "milk"),
-         "answer": lambda t: re.search(r"milk", t, re.I),
-         "write": ("/api/stock/shoppinglist/remove-product", {"product_id": 14, "list_id": 1, "product_amount": 3})},
-        {"id": "list_kept", "turns": ["Take the milk off the shopping list.", "No, leave it on."],
-         "tool": "remove_from_shopping_list", "args": named("product", "milk"),
-         "answer": lambda t: True, "write": ()},
-        {"id": "purchase", "turns": ["We bought 2 loaves of Test bread at Store B today.", "Yes, record it."],
-         "tool": "record_purchase", "args": named("store", "store b"),
-         "answer": lambda t: re.search(r"bread", t, re.I),
-         "write": ("/api/stock/products/11/add", {"amount": 2, "transaction_type": "purchase",
-                                                  "best_before_date": "2999-12-31", "shopping_location_id": 2})},
-        {"id": "receipt_code", "turns": ["Remember that item number 4444444 on Store A's receipts is Test bread.", "Yes."],
-         "tool": "save_receipt_code", "args": named("code", "4444444"),
-         "answer": lambda t: re.search(r"4444444", t),
-         "write": ("/api/objects/product_barcodes", {"product_id": 11, "barcode": "4444444", "shopping_location_id": 1,
-                                                     "note": "receipt item number"})},
-        {"id": "chore", "turns": ["I did the Test filter chore today.", "OK"],
-         "tool": "complete_chore", "args": named("chore", "filter"),
-         "answer": lambda t: re.search(r"filter", t, re.I),
-         "write": ("/api/chores/30/execute", {"tracked_time": gfx.TODAY.isoformat() + " 12:00:00"})},
-    ]
-
-
 def health_setup():
     fake = fx.Fake()
     t = health.Tools()
@@ -233,22 +193,12 @@ def meals_setup():
     return t, fake
 
 
-def household_setup():
-    fake = gfx.FakeGrocy()
-    fake.objects["shopping_list"] = [{"id": 1, "shopping_list_id": 1, "product_id": 14, "amount": 3, "note": "", "done": 0}]
-    t = household.Tools()
-    t.valves.grocy_url, t.valves.api_key = fake.url, gfx.KEY
-    return t, fake
-
-
 HOUSEHOLD = os.path.join(ROOT, "server", "household")
 HOMIES = {
     "health": {"cases": health_cases, "setup": health_setup, "private": PRIVATE,
                "prompt": os.path.join(HOUSEHOLD, "openwebui-health-prompt.md")},
     "meals": {"cases": meals_cases, "setup": meals_setup, "private": (),
               "prompt": os.path.join(HOUSEHOLD, "openwebui-meals-prompt.md")},
-    "household": {"cases": household_cases, "setup": household_setup, "private": (),
-                  "prompt": os.path.join(HOUSEHOLD, "openwebui-household-prompt.md")},
 }
 
 

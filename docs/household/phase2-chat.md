@@ -20,7 +20,8 @@ first proof of concept was a Costco trip:
   - A purchase does not change the shopping list. Taking items off is asked for separately.
   - **Nothing is written before the user's OK** (tool 0.4.0, [homies.md](../homies.md) rule 2): every change is shown
     first, and written only when the user's last message is an OK ("yes", "ok", "go ahead", "looks good") that asks for
-    nothing else. "Yes, but make it 3" shows the new change and asks again.
+    nothing else. The OK counts only for what was shown just before it, so "ok, add milk" is shown first too, and an
+    OK after a different question asks again. "Yes, but make it 3" shows the new change and asks again.
   - Tests: `tests/test_openwebui_grocy_tool.py`, against a fake Grocy, run in CI.
 - **The prompt:** [`server/household/openwebui-household-prompt.md`](../../server/household/openwebui-household-prompt.md).
   It is deliberately bare: nothing about meals, budgets or advice.

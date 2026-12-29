@@ -43,7 +43,9 @@ These are enforced in code and tests, not only written down. Each names where He
 2. **Nothing is written without the user's plain OK.** A write tool returns a preview first and writes only when it
    is called again with `confirm=true` **and** the user's last message approves with nothing else asked. The house
    agent's everyday writes (the shopping list, a purchase, a receipt number, a chore) follow it too since tool 0.4.0
-   (#293); for several items it shows them together, and one OK covers them.
+   (#293); for several items it shows them together, and one OK covers them. An OK counts only for a change the user
+   was shown just before it: "ok, add milk" as a first message gets the preview, whatever the model calls. The tool
+   checks that in the chat Open WebUI hands it (its own earlier result, or the answer's words).
 3. **Private areas run only on local models, and the install refuses anything else.** `openwebui_push.py --agent
    health` checks the base model against what the household's own model server serves, before and after writing.
 4. **Each Homie sees only its own area.** Its tool returns only what belongs to it; Health names a calendar event only
@@ -120,8 +122,7 @@ question by question, paired, as in [methodology.md](methodology.md); one repeti
    ```
    Rows go to `tests/results/homies-eval.tsv`; the exit code is 0 when the last model run passed every question.
    Add `--homie meals` for Meals' five questions (what can we make tonight, the week's plan, when we last had a dish,
-   planning a meal after an OK, and a store's shopping after an OK), or `--homie household` for the house agent's six
-   (its everyday writes, each after an OK, and one the user turns down); the default is Health.
+   planning a meal after an OK, and a store's shopping after an OK); the default is Health.
 3. **The "no GPU" row:** add a CPU-only section for the smallest passing size (as `qwen2.5-coder-3b-cpu` does:
    `n-gpu-layers = 0`, `device = none`), run it alone with `--model <that section>`, and record its seconds.
 4. **Fill the tiers table above** from the TSV, with the date and the run's commit. When a size fails, read the

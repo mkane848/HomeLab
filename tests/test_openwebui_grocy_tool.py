@@ -162,6 +162,15 @@ def run(coro):
     return asyncio.run(coro)
 
 
+def chat(shown, said, first="ok, please do that"):
+    """The chat as Open WebUI hands it to a tool: a first message, the tool's preview(s) and the model's question, the
+    user's answer. With nothing shown, `said` is the first message."""
+    if not shown:
+        return [{"role": "user", "content": said}]
+    return [{"role": "user", "content": first}, *({"role": "tool", "content": s} for s in shown),
+            {"role": "assistant", "content": "Shall I?"}, {"role": "user", "content": said}]
+
+
 class ToolTest(unittest.TestCase):
     def setUp(self):
         self.g = FakeGrocy()
@@ -315,25 +324,53 @@ class ToolTest(unittest.TestCase):
     def test_everyday_writes_need_the_users_ok(self):
         for call, preview, _, _ in self.everyday():
             for said in ("Add it to the record", "Yes, but make it 3", "no", "OK, wait", ""):
-                out = call(confirm=True, __messages__=[{"role": "user", "content": "OK"},
-                                                       {"role": "assistant", "content": "Shall I?"},
-                                                       {"role": "user", "content": said}])
+                out = call(confirm=True, __messages__=chat([call()], said))
                 self.assertIn(f"This would {preview}. Nothing written yet. The user's last message is not an OK", out, said)
                 self.assertEqual(self.g.writes(), [], said)
 
     def test_everyday_writes_happen_once_after_the_ok(self):
         for call, _, path, body in self.everyday():
             before = len(self.g.writes())
-            out = call(confirm=True, __messages__=[{"role": "assistant", "content": "Shall I?"},
-                                                   {"role": "user", "content": "Yes, go ahead"}])
+            out = call(confirm=True, __messages__=chat([call()], "Yes, go ahead"))
             self.assertNotIn("This would", out)
             self.assertEqual(self.g.writes()[before:], [("POST", path, body)])
 
     def test_one_ok_covers_several_items(self):
-        ok = [{"role": "assistant", "content": "Add mangoes and bread?"}, {"role": "user", "content": "yes"}]
-        for p in ("mango", "bread"):
-            run(self.t.add_to_shopping_list(p, confirm=True, __messages__=ok))
+        shown = [run(self.t.add_to_shopping_list(p)) for p in ("mango", "bread")]
+        for p in ("mango", "bread", "milk"):  # milk was never shown
+            out = run(self.t.add_to_shopping_list(p, confirm=True, __messages__=chat(shown, "OK, add them")))
         self.assertEqual([b["product_id"] for _, _, b in self.g.writes()], [10, 11])
+        self.assertIn("The user was not shown exactly this", out)
+
+    def test_an_ok_before_the_change_was_shown_writes_nothing(self):
+        # 2026-12-29: "ok, add milk" is an OK in words. With the preview skipped, all of these wrote at once.
+        self.seed_log()
+        calls = [c for c, *_ in self.everyday()] + [functools.partial(self.use, "undo_last_purchase", product="bread"),
+                                                    self.receipt]
+        for call in calls:
+            preview = call()
+            for said in ("ok add milk", "ok, mark the trash chore done", "yes, we bought milk at Costco", "go ahead and undo it"):
+                for messages in (chat([], said),  # the first message of a chat
+                                 chat([], "hi") + [{"role": "assistant", "content": "Hello! How can I help?"}] + chat([], said),
+                                 chat([preview], "how much is left?") + chat(["Test milk: 0 in stock."], said)[1:]):
+                    out = call(confirm=True, __messages__=messages)
+                    self.assertIn("The user was not shown exactly this", out)
+                    self.assertEqual(self.g.writes(), [], said)
+            call(confirm=True, __messages__=chat([preview], "Yes, record it."))  # the real OK still works
+            self.assertGreater(len(self.g.writes()), 0, preview)
+            self.g.calls.clear()
+
+    def test_the_ok_is_to_what_was_shown_and_nothing_else(self):
+        shown = chat([run(self.t.record_purchase("bread", 1, "Store A", 3))], "yes")
+        for args in (("bread", 2, "Store A", 3), ("bread", 1, "Store B", 3), ("bread", 1, "Store A", 30), ("bread", 1, "Store A")):
+            self.assertIn("was not shown exactly this", run(self.t.record_purchase(*args, confirm=True, __messages__=shown)))
+        self.assertEqual(self.g.writes(), [])
+
+    def test_the_change_shown_in_the_answers_own_words_counts(self):
+        # A temporary chat keeps no tool results, only what the model said.
+        words = [{"role": "assistant", "content": "**This would add 1 x Test milk\nto the shopping list.** OK?"},
+                 {"role": "user", "content": [{"type": "text", "text": "Yes"}]}]
+        self.assertTrue(run(self.t.add_to_shopping_list("milk", confirm=True, __messages__=words)).startswith("Added"))
 
     def test_every_tool_that_writes_takes_confirm(self):
         # A write added later without the OK fails here: whatever posts to Grocy must be one of these, each with confirm.
@@ -478,10 +515,11 @@ class ToolTest(unittest.TestCase):
 
     def test_undo_needs_the_users_ok(self):
         self.seed_log()
-        out = run(self.t.undo_last_purchase("bread", True, [{"role": "user", "content": "change the price instead"}]))
-        self.assertIn("nothing was undone", out)
+        shown = [run(self.t.undo_last_purchase("bread"))]
+        out = run(self.t.undo_last_purchase("bread", True, chat(shown, "change the price instead")))
+        self.assertIn("nothing was written", out)
         self.assertEqual(self.g.posts(), [])
-        out = run(self.t.undo_last_purchase("bread", True, [{"role": "user", "content": "confirmed."}]))
+        out = run(self.t.undo_last_purchase("bread", True, chat(shown, "confirmed.")))
         self.assertTrue(out.startswith("Undid: Test bread"), out)
 
     # --- record_receipt: the model copies lines, the code does the bookkeeping
@@ -559,7 +597,7 @@ class ToolTest(unittest.TestCase):
         out = self.receipt(matches="5555555=Test bread; 7777777=Test cheese, herby", confirm=True)
         self.assertIn("4. 8888888 TEST MILK -> UNKNOWN: ask the user which product", out)
         self.assertIn("1 line(s) unknown", out)
-        self.assertTrue(out.endswith("Nothing written yet."), out)
+        self.assertIn("Nothing written yet.", out)
         self.assertEqual(self.g.posts(), [])
 
     def test_receipt_counts_that_differ_are_flagged(self):
@@ -602,14 +640,11 @@ class ToolTest(unittest.TestCase):
         # 2026-11-10: confirm=true right after "skip the book". The tool reads the user's last message itself.
         ok = "5555555=Test bread; 7777777=Test cheese, herby; 8888888=Test milk; 1111111=Test mangoes"
         for said in ["Skip the book.", "Yes, but skip the milk", "no", "OK, wait", "Record this receipt"]:
-            out = self.receipt(matches=ok, confirm=True, __messages__=[{"role": "user", "content": "OK"},
-                                                                       {"role": "assistant", "content": "list"},
-                                                                       {"role": "user", "content": said}])
-            self.assertIn("Not written: the user's last message is not an OK", out, said)
+            out = self.receipt(matches=ok, confirm=True, __messages__=chat([self.receipt(matches=ok)], said))
+            self.assertIn("Nothing written yet. The user's last message is not an OK", out, said)
             self.assertEqual(self.g.posts(), [], said)
         parts = [{"type": "text", "text": "Looks good"}, {"type": "image_url", "image_url": {"url": "data:"}}]
-        out = self.receipt(matches=ok, confirm=True, __messages__=[{"role": "user", "content": parts},
-                                                                   {"role": "assistant", "content": "tool call"}])
+        out = self.receipt(matches=ok, confirm=True, __messages__=chat([self.receipt(matches=ok)], parts))
         self.assertTrue(out.startswith("Recorded 4 purchase(s)"), out)
 
     def test_receipt_confirm_records_net_prices_and_saves_only_new_codes(self):

@@ -1,7 +1,7 @@
 """
 title: Home
 author: HomeLab
-version: 0.1.0
+version: 0.1.1
 description: One chat for the household. Picks Household, Health or Meals for each question and lets that Homie answer with its own prompt and its own tool.
 """
 # The overall agent of docs/homies.md ("Later"), planned with the owner on 2026-12-16: the routing workflow of
@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 
 HOMIES = {"household": "Household", "health": "Health", "meals": "Meals"}
 TAG_RE = re.compile(r"^\((%s)\)\s*" % "|".join(HOMIES.values()))
+PREVIEW_END = re.compile(r"\bNothing (?:is )?written\b")  # a write tool's preview: what it would write, then this
 MAX_ROUNDS = 6  # tool rounds per answer; a Homie that needs more is stuck, not busy
 
 ROUTER_PROMPT = """You route a household's questions to one helper. Reply with one line and nothing else.
@@ -66,6 +67,18 @@ def strip_tags(messages):
     return out
 
 
+def with_previews(answer, results):
+    """The Homie's answer, plus any change its tools showed that the answer does not repeat word for word. Home keeps
+    only the answer in the chat, and a Homie's tool writes only what the chat shows was put to the user first."""
+    def flat(text):
+        return " ".join(re.sub(r"[*_`]", "", text).lower().split())
+    for r in results:
+        end = PREVIEW_END.search(r)
+        if end and flat(r[:end.start()]) not in flat(answer):
+            answer += "\n\n" + r[:end.start()].strip()
+    return answer.strip()
+
+
 def parse_route(text):
     """The router's reply -> ("one", id), ("several", [ids]) or ("unsure", None). Anything else is unsure."""
     line = (text or "").strip().lower().splitlines()[0].strip(" .`*") if (text or "").strip() else ""
@@ -95,12 +108,13 @@ async def relay(complete, tools, system, messages):
     """Run one Homie: its prompt, the conversation, its tools; call tools until it answers in words.
     complete(messages, specs) -> an OpenAI chat completion message dict; tools: name -> {"spec", "callable"}."""
     convo = ([{"role": "system", "content": system}] if system else []) + list(messages)
+    results = []
     specs = [{"type": "function", "function": t["spec"]} for t in tools.values()]
     for _ in range(MAX_ROUNDS):
         msg = await complete(convo, specs)
         calls = msg.get("tool_calls") or []
         if not calls:
-            return (msg.get("content") or "").strip()
+            return with_previews((msg.get("content") or "").strip(), results)
         convo.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
         for call in calls:
             fn = call.get("function") or {}
@@ -113,6 +127,7 @@ async def relay(complete, tools, system, messages):
                     result = await tools[name]["callable"](**(args if isinstance(args, dict) else {}))
                 except Exception as e:  # noqa: BLE001 - the model sees the failure and can say so
                     result = "Could not do that: %s" % e
+            results.append(str(result))
             convo.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": str(result)})
     return "I could not finish that in %d steps. Please ask again more simply." % MAX_ROUNDS
 

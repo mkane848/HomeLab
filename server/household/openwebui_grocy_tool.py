@@ -42,15 +42,36 @@ APPROVE = re.compile(r"\b(ok|okay|yes|yep|yeah|confirm|confirmed|approve|approve
 HOLD = re.compile(r"\b(no|not|don'?t|wait|skip|wrong|change|instead|but|missing|except|stop)\b", re.I)
 
 
+def text_of(message):
+    c = message.get("content") or ""
+    return " ".join(p.get("text", "") for p in c if isinstance(p, dict)) if isinstance(c, list) else c
+
+
 def user_said_ok(messages):
     """True when the last user message approves and asks for nothing else. None means no chat (called directly)."""
     if messages is None:
         return True
-    last = next((m for m in reversed(messages) if isinstance(m, dict) and m.get("role") == "user"), None)
-    text = (last or {}).get("content") or ""
-    if isinstance(text, list):
-        text = " ".join(p.get("text", "") for p in text if isinstance(p, dict))
+    text = next((text_of(m) for m in reversed(messages) if isinstance(m, dict) and m.get("role") == "user"), "")
     return bool(APPROVE.search(text)) and not HOLD.search(text)
+
+
+def why_not_ok(shown, messages):
+    """Why the user has not said OK to this change, as a sentence for the model; "" when they have. "ok, add milk" is an
+    OK in words, but to nothing yet (2026-12-29), so each text in `shown` must also stand between the user's last two
+    messages: in this tool's own preview, which Open WebUI keeps in __messages__ as a "tool" message, or in the
+    answer's words, all that a temporary chat and Home keep."""
+    if messages is None:
+        return ""
+    if not user_said_ok(messages):
+        return "The user's last message is not an OK, so nothing was written."
+    chat = [m for m in messages if isinstance(m, dict)]
+    asked = [i for i, m in enumerate(chat) if m.get("role") == "user"]
+    seen = [m for m in chat[asked[-2] + 1 if len(asked) > 1 else 0:asked[-1]] if m.get("role") in ("tool", "assistant")]
+    flat = [" ".join(re.sub(r"[*_`]", "", t).lower().split()) for t in [*shown, *map(text_of, seen)]]
+    if all(any(s in t for t in flat[len(shown):]) for s in flat[:len(shown)]):
+        return ""
+    return ("The user was not shown exactly this before their last message, so nothing was written. Repeat it to them word "
+            "for word and ask.")
 
 
 def parse_receipt(lines):
@@ -210,13 +231,14 @@ class Tools:
 
     @staticmethod
     def _ask_first(what, confirm, messages):
-        """Homies rule 2 (docs/homies.md), for every write that is not a receipt or an undo: None when it may be written
-        now, else the preview to return instead. what: the change, as in "This would <what>."."""
-        if confirm and user_said_ok(messages):
+        """Homies rule 2 (docs/homies.md), for every write but a receipt: None when it may be written now, else the
+        preview to return instead. what: the change, as in "This would <what>."."""
+        line = f"This would {what}."
+        why = why_not_ok([line], messages) if confirm else ""
+        if confirm and not why:
             return None
-        held = " The user's last message is not an OK, so nothing was written." if confirm else ""
-        return (f"This would {what}. Nothing written yet.{held} Show the user what it would do and ask; call again with "
-                "confirm=true only after they say OK.")
+        return (f"{line} Nothing written yet. {why + ' ' if why else ''}Show the user that first sentence as it is and "
+                "ask; call again with confirm=true only after they say OK.")
 
     def _purchase_parts(self, p, amount, store, total_paid, location, day):
         """What one purchase would post to Grocy, and the sentence parts that say it: (body, where, paid, put). Writes
@@ -418,10 +440,9 @@ class Tools:
                 return f"No purchase of {p['name']} is recorded, so there is nothing to undo."
             r = rows[0]
             what = f"{p['name']} {self._describe(r, self._names('shopping_locations'), self._names('locations'))}"
-            if not confirm or not user_said_ok(__messages__):
-                held = "" if not confirm else " The user's last message is not an OK, so nothing was undone."
-                return (f"This would undo: {what}. Nothing changed yet;{held} ask the user, and call again with "
-                        "confirm=true after OK.")
+            ask = self._ask_first(f"undo: {what}", confirm, __messages__)
+            if ask:
+                return ask
             self._call("POST", f"/stock/bookings/{int(r['id'])}/undo")
             return f"Undid: {what}."
         return self._run(go)
@@ -539,10 +560,13 @@ class Tools:
             if skipped or absent:
                 body.append("Skipped: " + "; ".join([f"{i['code']} {i['text']}" for i in skipped] + [w.upper() for w in absent]))
             body.append(f"Total paid for these {len(keep)}: {sum(i['paid'] for i in keep):.2f}")
-            held = confirm and not unknown and not user_said_ok(__messages__)
-            if not confirm or unknown or held:
-                if held:
-                    body.append("Not written: the user's last message is not an OK. Show this list and wait for OK.")
+            # Shown: the store, the date, each line's product and price, and the total (which covers the count)
+            shown = [f"Receipt: {s['name']}, {day.isoformat()}.", body[-1]]
+            shown += [f"-> {i['product']['name']}, 1, {i['paid']:.2f}" for i in keep if i["product"]]
+            why = why_not_ok(shown, __messages__) if confirm and not unknown else ""
+            if not confirm or unknown or why:
+                body.append("Nothing written yet." + ("" if unknown else f" {why}" if why else
+                                                      " Show this list to the user and wait for OK."))
                 if missed:
                     body.append(f"Skip matched no line: {', '.join(repr(w) for w in missed)}. Skip takes the item number "
                                 "as printed (e.g. 2076209) or words from the receipt text.")
@@ -551,7 +575,6 @@ class Tools:
                     body.append(f"{len(unknown)} line(s) unknown ({codes}). Ask the user, for each one, which product it "
                                 "is or whether to skip it. Then call again: matches='<code>=<product name>' for the ones "
                                 "they name, and skip='<code>' for the ones they skip.")
-                body.append("Nothing written yet." + ("" if unknown or held else " Show this list to the user and wait for OK."))
                 return "\n".join(body)
             # The writes. A line already in Grocy (same product, date, store and price, not undone) is not written
             # again, so a second OK records nothing twice; two identical lines on one receipt still count as two.
