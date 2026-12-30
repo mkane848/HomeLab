@@ -220,7 +220,7 @@ class Entrypoint(unittest.TestCase):
 
 
 class Script(unittest.TestCase):
-    def run_agent(self, *args, running="", exists="", net="true isolated false [invalid IP]", state="0 healthy", drop="", keys="", me="server", down="", pub=""):
+    def run_agent(self, *args, running="", exists="", net="true isolated false [invalid IP]", state="0 healthy", drop="", keys="", me="server", down="", pub="", wsl="3.0.3.0"):
         with tempfile.TemporaryDirectory() as d:
             stub, log = os.path.join(d, "docker"), os.path.join(d, "log")
             with open(stub, "w") as f:
@@ -231,14 +231,17 @@ class Script(unittest.TestCase):
             with open(os.path.join(d, ".ssh", "authorized_keys"), "w") as f:
                 f.write(keys)
             for path, text in ((".ssh/id.pub", pub), (".config/opencode/.secrets/llamacpp-api-key", "deskkey"),
-                               ("ssh", '#!/bin/bash\n[ "$2" = server ] && echo "hostname 192.0.2.1" || echo "hostname $2"\n')):
+                               ("wsl.exe", f"#!/bin/bash\nprintf 'WSL-Version: {wsl}\\r\\nKernel: 6.18.9\\r\\n' | iconv -t UTF-16LE\n"),
+                               ("ssh", '#!/bin/bash\n[ "$2" != wsl ] || exec wsl.exe\n'
+                                       '[ "$2" = server ] && echo "hostname 192.0.2.1" || echo "hostname $2"\n')):
                 os.makedirs(os.path.dirname(os.path.join(d, path)), exist_ok=True)
                 with open(os.path.join(d, path), "w") as f:
                     f.write(text)
-            os.chmod(os.path.join(d, "ssh"), 0o755)
+            for tool in ("ssh", "wsl.exe"):
+                os.chmod(os.path.join(d, tool), 0o755)
             env = dict(os.environ, DOCKER=stub, HOME=d, STUB_LOG=log, STUB_RUNNING=running, STUB_EXISTS=exists,
                        STUB_NET=net, STUB_STATE=state, STUB_DROP=drop, STUB_DOWN=down, AGENT_HERE=me,
-                       SSH=os.path.join(d, "ssh"), LLAMACPP_API_KEY="sekret" if me == "server" else "")
+                       PATH=d + ":" + os.environ["PATH"], LLAMACPP_API_KEY="sekret" if me == "server" else "")
             r = subprocess.run(["bash", os.path.join(ROOT, "server", "scripts", "agent.sh"), *args], env=env, capture_output=True, text=True)
             with open(log) as f:
                 log = f.read().splitlines()
@@ -333,6 +336,13 @@ class Script(unittest.TestCase):
         for where in ((), ("--on", "server")):
             rc, _, log = self.run_agent(*where, "claude", *self.UP, me="desktop", keys="theirs", pub="mine")
             self.assertEqual((rc, "ssh=mine " in next(l for l in log if l.startswith("ENV"))), (0, True))
+
+    def test_no_agent_on_a_wsl_that_lets_containers_out(self):
+        for where in ((), ("--on", "node3")):
+            for wsl, want in (("3.0.3.0", 0), ("3.0.10", 0), ("2.7.14.0", 1), ("3.0.2.9", 1), ("", 1)):
+                rc, err, log = self.run_agent(*where, *self.UP, me="desktop", wsl=wsl, exists="1")
+                self.assertEqual((rc, bool([l for l in log if l.startswith("start")])), (want, not want), wsl)
+        self.assertEqual(self.run_agent("--on", "server", *self.UP, me="desktop", wsl="2.7.14.0")[0], 0)
 
     def test_git_bash_gives_docker_windows_paths(self):
         with tempfile.TemporaryDirectory() as d:

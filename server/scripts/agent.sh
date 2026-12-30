@@ -35,12 +35,19 @@ export AGENT_CPUS AGENT_MEMORY
 engine() {
   local ip=host-gateway
   if [ "$1" != "$on" ]; then
-    ip="$("${SSH:-ssh}" -G "$1" 2>/dev/null | tr -d '\r' | awk '$1 == "hostname" {print $2}')"
+    ip="$(ssh -G "$1" 2>/dev/null | tr -d '\r' | awk '$1 == "hostname" {print $2}')"
     if ! [[ "$ip" =~ ^[0-9]+(\.[0-9]+){3}$ ]]; then
       echo "agent.sh: no address for $1 in ~/.ssh/config; its models won't answer in this workspace" >&2; ip=127.0.0.1
     fi
   fi
   echo "$ip"
+}
+# Before WSL 3.0.3 a container on Docker Desktop can reach the PC's own services and files (CVE-2026-112917).
+wsl_is_safe() {
+  wsl="$(if [ "$on" = "$me" ]; then wsl.exe --version; else ssh "$on" wsl --version; fi </dev/null 2>/dev/null |
+    tr -d '\0\r' | LC_ALL=C sed -nE '1s/^[^0-9]*([0-9]+(\.[0-9]+)+).*/\1/p')" || true   # UTF-16; its first line is WSL's version
+  wsl="${wsl:-of an unknown version}"
+  [[ "$wsl" = [0-9]* ]] && [ "$(printf '%s\n' 3.0.3 "$wsl" | sort -V | head -n 1)" = 3.0.3 ]
 }
 kind=agent; files=(-f "$repo/server/docker/agent/docker-compose.yml")
 if [ "${1:-}" = claude ]; then kind=claude; shift; fi
@@ -74,6 +81,7 @@ case "${1:-}" in
     [ $kind = agent ] || compose build ;;   # on top of agent:1 and agent-proxy:1, just built
   up)
     name "${2:-}"; [[ "${3:-}" =~ ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "the repo is https://github.com/<owner>/<name>"
+    [ "$on" = server ] || wsl_is_safe || die "WSL on $on is $wsl; an agent needs 3.0.3 or later: run 'wsl --update' there"
     other="$("$D" ps --filter label=homelab.agent --format '{{.Names}}' | grep -vx "$kind-$2" || true)"
     [ -z "$other" ] || die "$other is running; stop it first (one agent at a time on a machine)"
     if ! "$D" container inspect "$kind-$2" >/dev/null 2>&1; then

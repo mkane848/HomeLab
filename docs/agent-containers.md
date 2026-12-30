@@ -49,6 +49,11 @@ lists both, and its proxy allows port 8090 and `/v1/` on both. `qwen3.6` on the 
 `/models` in OpenCode picks node3's, which answers the LAN (read 2026-12-29). `agent.sh` takes the engines' addresses from
 `~/.ssh/config`, so none is in this repo; without one it says so and leaves that engine out.
 
+**Docker Desktop's extra condition.** Before WSL 3.0.3, a container on it could get past its limits and reach services on the PC
+and files the signed-in user can open: CVE-2026-112917, fixed by Docker Desktop 4.98.0 together with WSL 3.0.3
+([Docker Desktop, "Release notes"](https://docs.docker.com/desktop/release-notes/), 4.98.0). So `up` refuses on the desktop and
+node3 until `wsl --update` has run. The desktop had 4.102.0 with WSL 2.7.14 on 2026-12-29.
+
 **Limits.** The server keeps the tested 2 CPUs and 4 GB. The others get 4 CPUs and 6 GB, which is not measured.
 
 **Free or busy.** `agent.sh status` shows the workspaces on the three machines. Step 3 adds a game on node3. The owner
@@ -259,9 +264,9 @@ owner's yes.
 | # | Step | What it gives | Who |
 |---|---|---|---|
 | 0 | **Done 2026-12-28:** the server test, both workspaces on the server, the first trial | LFCbot in a container | |
-| 1 | **Any host.** Settings in the images; `agent.sh --on <machine>`; limits per machine; `status` for all three. **Built 2026-12-29, not installed.** Then, as its own PR: checkouts that say when they are behind main | Goal 1 for the server and the desktop | agent |
+| 1 | **Any host.** Settings in the images; `agent.sh --on <machine>`; limits per machine; `status` for all three. **Built 2026-12-29, not installed;** the desktop needs `wsl --update` first. Then, as its own PR: checkouts that say when they are behind main | Goal 1 for the server and the desktop | agent |
 | 2 | **One command on the desktop:** an `agent` PowerShell command that opens a project's OpenCode in its container, and prints the ssh entry for the Claude app | Goal 2 | agent |
-| 3 | **node3 joins.** Virtualization on in its firmware, at the machine, then Docker Desktop; then a watcher that stops its workspaces when a game or a render starts (`Get-RunningGame` in `run-window.ps1` detects games) | Goal 1 for node3 | owner: firmware and Docker; agent |
+| 3 | **node3 joins.** Virtualization on in its firmware, at the machine, then Docker Desktop with WSL 3.0.3 or later; then a watcher that stops its workspaces when a game or a render starts (`Get-RunningGame` in `run-window.ps1` detects games) | Goal 1 for node3 | owner: firmware and Docker; agent |
 | 4 | **Pushes and private repos:** the key's place in the workspace, and the proxy's hosts for it | Real work comes out; changing machine works | agent; the owner makes each key and LFCbot's rule |
 | 5 | **More Claude sessions:** Python, the local model, and Remote Control started by the workspace | Goal 3 | agent; the owner signs in once |
 | 6 | **Several at once.** Measure two workspaces beside `qwen3.6`, then lift the limit of one and pick a free machine automatically | Flexible use of the fleet | agent |
