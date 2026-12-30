@@ -174,6 +174,9 @@ The app installs Claude Code in the home volume (about 1 GB) and signs it in, so
 needs the app from Anthropic's site, not the Microsoft Store, and OpenSSH 9.4 or later. The workspace lets in the keys in
 the server user's `authorized_keys`, read when it is created: `remove`, then `up`, picks up a new one.
 
+The desktop's plugins don't come along: the app named two whose hooks run only once they are installed in the workspace.
+Add one only where a project needs it.
+
 **In a terminal, or on the phone.** `agent.sh claude attach <project>` opens Claude Code in a tmux session that outlives the
 terminal. It needs the owner's own claude.ai sign-in, once; the home volume keeps it. After that,
 [Remote Control](https://code.claude.com/docs/en/remote-control) (`/remote-control`) shows the session in the phone app. A
@@ -226,6 +229,17 @@ were not part of it. The test was:
 4. `docker stop` mid-task, then `docker start`, brings back the session and the uncommitted files;
 5. from inside, a `git push`, the household's ports and another LAN address all fail.
 
+## Keeping a checkout current
+
+A workspace clones once and never fetches again. On the evening of 2026-12-29 Claude, asked for LFCbot's
+version, answered 1.8.3 from its checkout; 1.9.0 had been tagged that morning. Step 1 fixes this without touching work in progress:
+
+- **Look every time.** `up`, `attach` and the start of each Claude session run `git fetch`, which updates what the checkout
+  knows of GitHub and no branch or file. The agent and `agent.sh status` are then told "3 commits behind main".
+- **Move only an untouched checkout.** With nothing uncommitted and no commits of its own, `up` fast-forwards it to main
+  before an agent starts. Otherwise the agent only reports it, and merging main is part of the work.
+- **A failed fetch stops nothing.** It gets a short time limit, and the message says the checkout may be out of date.
+
 ## Steps
 
 Each PR stays under about 400 changed lines and is useful without the next. Each merge, install or restart waits for the
@@ -234,7 +248,7 @@ owner's yes.
 | # | Step | What it gives | Who |
 |---|---|---|---|
 | 0 | **Done 2026-12-28:** the server test, both workspaces on the server, the first trial | LFCbot in a container | |
-| 1 | **Any host.** Settings move into the images; `agent.sh --on <machine>`; limits per machine; `status` for all three | Goal 1 for the server and the desktop | agent |
+| 1 | **Any host.** Settings move into the images; `agent.sh --on <machine>`; limits per machine; `status` for all three; checkouts that say when they are behind main | Goal 1 for the server and the desktop | agent |
 | 2 | **One command on the desktop:** an `agent` PowerShell command that opens a project's OpenCode in its container, and prints the ssh entry for the Claude app | Goal 2 | agent |
 | 3 | **node3 joins.** Docker Desktop there; then a watcher that stops its workspaces when a game or a render starts (`Get-RunningGame` in `run-window.ps1` detects games) | Goal 1 for node3 | owner installs Docker; agent |
 | 4 | **Pushes and private repos:** the key's place in the workspace, and the proxy's hosts for it | Real work comes out; changing machine works | agent; the owner makes each key and LFCbot's rule |
@@ -261,11 +275,9 @@ which the check took for an address. The second install, the same day, passed:
 terminal. `agent.sh attach` now ends its own when the terminal goes away; the agent's work is in the server process and goes
 on. A connection that dies without closing is noticed only when sshd gives up on it. Still open:
 
-- **Claude Code's workspace on the server, and with the real app.** In a cloud session, on real Docker and with an ssh client in
-  the desktop's place: key login, SFTP, `npm ci` and LFCbot's tests over ssh, the allowlist, refused pushes, the sign-in page
-  in the terminal, a session that outlives its terminal, and the same host key, checkout and home after `remove` and `up`.
-  The ssh server there was Ubuntu's 8.9; the image installs Debian 12's 9.2. Whether the app's install needs a host that the
-  proxy refuses is not known.
+- **More of the Claude app.** On the server (2026-12-28) the workspace passed its isolation checks and LFCbot's 1,068 tests
+  ran in 82 s. On 2026-12-29 the owner's app connected and answered a question about `/work`, so its install and
+  sign-in work through the proxy. Not shown yet: an edit, the tests, or a session that outlives the app.
 - What an OpenCode server uses by itself, beside the tools. The test's container ran the tools only.
 - Two agents at once, and an agent beside the household chat.
 - **On Docker Desktop, nothing of this plan yet:** the isolated network, Docker over ssh to a Windows machine, ssh into a
