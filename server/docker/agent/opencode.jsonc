@@ -6,6 +6,7 @@
   "update": "disable",
   "shell": "bash",
   "plugins": ["file:///etc/agent/read-budget"],
+  "instructions": ["/state/checkout.md"],
   "tool_output": { "max_bytes": 16384 },
   "providers": {
     "llamacpp-server": {

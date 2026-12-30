@@ -246,15 +246,17 @@ were not part of it. The test was:
 
 ## Keeping a checkout current
 
-A workspace clones once and never fetches again. On the evening of 2026-12-29 Claude, asked for LFCbot's
-version, answered 1.8.3 from its checkout; 1.9.0 had been tagged that morning. Step 1's second PR fixes this without
-touching work in progress:
+A workspace used to clone once and never fetch again. On the evening of 2026-12-29 Claude, asked for LFCbot's version,
+answered 1.8.3 from its checkout; 1.9.0 had been tagged that morning. Now, without touching work in progress:
 
-- **Look every time.** `up`, `attach` and the start of each Claude session run `git fetch`, which updates what the checkout
-  knows of GitHub and no branch or file. The agent and `agent.sh status` are then told "3 commits behind main".
-- **Move only an untouched checkout.** With nothing uncommitted and no commits of its own, `up` fast-forwards it to main
-  before an agent starts. Otherwise the agent only reports it, and merging main is part of the work.
-- **A failed fetch stops nothing.** It gets a short time limit, and the message says the checkout may be out of date.
+- **Look every time.** `up`, `attach`, `status` and the start of each Claude session run `agent-behind`: a `git fetch`, which
+  changes no branch and no file, then one line such as "This checkout is 7 commits behind origin/main on GitHub".
+- **Tell the agent.** Claude gets the line from a `SessionStart` hook in the image's managed settings
+  ([Claude Code, "Hooks reference"](https://code.claude.com/docs/en/hooks)), OpenCode from a file its config names under
+  `instructions` ([OpenCode, "Instructions"](https://opencode.ai/docs/instructions/)). Merging main stays part of the work.
+- **Move only an untouched checkout.** On its first branch, with nothing uncommitted and no commits of its own, a checkout
+  fast-forwards to main when the container starts, before the agent does.
+- **A failed fetch stops nothing.** It gives up after 20 seconds and says that GitHub didn't answer.
 
 ## Steps
 
@@ -264,7 +266,7 @@ owner's yes.
 | # | Step | What it gives | Who |
 |---|---|---|---|
 | 0 | **Done 2026-12-28:** the server test, both workspaces on the server, the first trial | LFCbot in a container | |
-| 1 | **Any host.** Settings in the images; `agent.sh --on <machine>`; limits per machine; `status` for all three. **Built 2026-12-29 and tried on the desktop.** Then, as its own PR: checkouts that say when they are behind main | Goal 1 for the server and the desktop | agent |
+| 1 | **Any host.** Settings in the images; `agent.sh --on <machine>`; limits per machine; `status` for all three. **Built 2026-12-29 and tried on the desktop.** Checkouts that say when they are behind main, as its own PR: built too | Goal 1 for the server and the desktop | agent |
 | 2 | **One command on the desktop:** an `agent` PowerShell command that opens a project's OpenCode in its container, and prints the ssh entry for the Claude app | Goal 2 | agent |
 | 3 | **node3 joins.** Virtualization on in its firmware, at the machine, then Docker Desktop with WSL 3.0.3 or later; then a watcher that stops its workspaces when a game or a render starts (`Get-RunningGame` in `run-window.ps1` detects games) | Goal 1 for node3 | owner: firmware and Docker; agent |
 | 4 | **Pushes and private repos:** the key's place in the workspace, and the proxy's hosts for it | Real work comes out; changing machine works | agent; the owner makes each key and LFCbot's rule |

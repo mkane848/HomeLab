@@ -23,7 +23,7 @@ echo "$*" >> "$STUB_LOG"; echo "HOST ${DOCKER_HOST:-local}" >> "$STUB_LOG"
 [ -z "$STUB_DOWN" ] || [ "$DOCKER_HOST" != "$STUB_DOWN" ] || { printf "$STUB_ERROR" >&2; exit 1; }
 case "$1 $2" in
   "ps --filter") echo "$STUB_RUNNING" ;;
-  "ps -a") echo "ssh: a warning" >&2; echo "agent-x: Up" ;;
+  "ps -a") echo "ssh: a warning" >&2; printf 'agent-lfcbot: Up 2 hours\nclaude-lfcbot: Exited\n' ;;
   "container inspect") [ -n "$STUB_EXISTS" ] ;;
   "network inspect") echo "$STUB_NET" ;;
   "inspect -f") echo "$STUB_STATE" ;;
@@ -32,7 +32,9 @@ case "$1 $2" in
     AGENT_ATTACH=other sleep 30 >/dev/null 2>&1 & echo "OTHER $!" >> "$STUB_LOG"
     [ -z "$STUB_DROP" ] || kill -$STUB_DROP $PPID ;;
   "exec -i") shift 3; exec "$@" ;;
-  "exec agent-lfcbot"|"exec claude-lfcbot") shift 2; exec "$@" ;;
+  "exec agent-lfcbot"|"exec claude-lfcbot")
+    [ "$3" != agent-behind ] || { echo "OCI runtime error"; echo "This checkout is behind."; exit; }
+    shift 2; exec "$@" ;;
   "compose -f") echo "ENV key=$LLAMACPP_API_KEY pw=${#OPENCODE_PASSWORD} ssh=$AGENT_SSH_KEYS engines=$ENGINE_SERVER,$ENGINE_NODE3 limits=$AGENT_CPUS,$AGENT_MEMORY" >> "$STUB_LOG" ;;
 esac
 '''
@@ -153,6 +155,13 @@ class Files(unittest.TestCase):
                     self.assertEqual(model[k], theirs["models"][name][k])
             self.assertEqual(mine["settings"], {"baseURL": f"http://engine-{machine}:8090/v1", "apiKey": "{env:LLAMACPP_API_KEY}"})
 
+    def test_both_agents_are_told_when_the_checkout_is_behind(self):
+        self.assertEqual(jsonc(read("server", "docker", "agent", "opencode.jsonc"))["instructions"], ["/state/checkout.md"])
+        hook, = json.loads(read("server", "docker", "agent", "managed-settings.json"))["hooks"]["SessionStart"]
+        self.assertEqual(hook, {"matcher": "startup|resume", "hooks": [{"type": "command", "command": "/usr/local/bin/agent-behind", "timeout": 30}]})
+        self.assertIn("COPY --chmod=0755 agent-behind.sh /usr/local/bin/agent-behind", read("server", "docker", "agent", "agent.dockerfile"))
+        self.assertIn("COPY --chmod=0644 managed-settings.json /etc/claude-code/managed-settings.json", read("server", "docker", "agent", "claude.dockerfile"))
+
     def test_the_image_holds_the_settings(self):
         lines = read("server", "docker", "agent", "agent.dockerfile").splitlines()
         for want in ("COPY --chmod=0644 opencode.jsonc /etc/agent/opencode.jsonc", "COPY --chmod=0755 --from=read-budget . /etc/agent/read-budget"):
@@ -170,11 +179,13 @@ class Entrypoint(unittest.TestCase):
         self.d = tmp.name
         self.git("init", "-q", "-b", "main", "src", cwd=self.d)
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one", cwd=self.d + "/src")
-        for name, body in (("opencode", 'echo "serve $*"'), ("sleep", ":")):
+        behind = os.path.join(os.path.abspath(AGENT), "agent-behind.sh")
+        for name, body in (("opencode", 'echo "serve $*"'), ("sleep", ":"), ("agent-behind", f'exec bash "{behind}"')):
             with open(os.path.join(self.d, name), "w") as f:
                 f.write("#!/bin/bash\n" + body + "\n")
             os.chmod(f.name, 0o755)
         os.mkdir(self.d + "/work")
+        os.mkdir(self.d + "/state")
 
     def git(self, *args, cwd=None):
         return subprocess.run(["git", *args], cwd=cwd or self.d + "/work", capture_output=True, text=True, check=True).stdout.strip()
@@ -182,18 +193,18 @@ class Entrypoint(unittest.TestCase):
     def start(self, if_inet6="1 01 80 10 80 lo\n", command=()):
         with open(self.d + "/if6", "w") as f:
             f.write(if_inet6)
-        env = dict(os.environ, PATH=self.d + ":" + os.environ["PATH"], WORK=self.d + "/work", IF_INET6=self.d + "/if6",
+        env = dict(os.environ, PATH=self.d + ":" + os.environ["PATH"], WORK=self.d + "/work", STATE=self.d + "/state", IF_INET6=self.d + "/if6",
                    PROXY_HOST="127.0.0.1", AGENT_REPO="file://" + self.d + "/src")
         return subprocess.run(["bash", os.path.join(AGENT, "entrypoint.sh"), *command], env=env, capture_output=True, text=True)
 
     def test_first_start_finishes_an_interrupted_one_and_blocks_pushes(self):
         self.git("init", "-q", ".")   # what a clone that was cut off leaves
-        self.assertEqual(self.start().stdout, "serve serve --hostname 127.0.0.1 --port 4096\n")
+        self.assertEqual(self.start().stdout.splitlines()[-1], "serve serve --hostname 127.0.0.1 --port 4096")
         self.assertEqual(self.git("branch", "--show-current"), "agent/start")
         self.assertEqual(self.git("remote", "get-url", "--push", "origin"), "https://push-disabled.invalid/")
 
     def test_a_command_runs_in_place_of_opencode_after_the_same_checks(self):
-        self.assertEqual(self.start(command=("echo", "claude")).stdout, "claude\n")
+        self.assertEqual(self.start(command=("echo", "claude")).stdout.splitlines()[-1], "claude")
         self.assertEqual(self.git("remote", "get-url", "--push", "origin"), "https://push-disabled.invalid/")
         self.assertEqual(self.start("fe80 02 40 20 80 eth0\n", ("echo", "claude")).stdout, "")
 
@@ -222,6 +233,49 @@ class Entrypoint(unittest.TestCase):
         self.assertEqual(self.start().returncode, 0)
         self.assertEqual((self.git("branch", "--show-current"), self.git("status", "--short")), ("mine", "?? new.txt"))
         self.assertEqual(self.git("remote", "get-url", "--push", "origin"), "https://push-disabled.invalid/")
+
+    def push(self, n=1):
+        for _ in range(n):
+            self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "more", cwd=self.d + "/src")
+        return self.git("rev-parse", "HEAD", cwd=self.d + "/src")
+
+    def test_an_untouched_checkout_moves_to_main(self):
+        self.start()
+        self.assertEqual(read(self.d, "state", "checkout.md"), "This checkout has everything on origin/main.\n")
+        new = self.push(2)
+        self.assertEqual(self.start().returncode, 0)
+        self.assertEqual((self.git("rev-parse", "HEAD"), self.git("branch", "--show-current")), (new, "agent/start"))
+        self.assertEqual(read(self.d, "state", "checkout.md"), "This checkout has everything on origin/main.\n")
+
+    def test_a_checkout_with_work_stays_and_says_how_far_behind_it_is(self):
+        def file():
+            with open(self.d + "/work/new.txt", "w") as f:
+                f.write("x")
+
+        def commit():
+            self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "mine")
+
+        # Each of these alone keeps the checkout where it is.
+        for i, work in enumerate((file, commit, lambda: self.git("checkout", "-q", "-b", "mine"))):
+            self.start()
+            work()
+            head, before = self.git("rev-parse", "HEAD"), self.git("status", "--porcelain", "-b")
+            self.push()
+            r = self.start(command=("echo", "started"))
+            self.assertEqual((r.returncode, self.git("rev-parse", "HEAD")), (0, head), i)
+            self.assertEqual((self.git("status", "--porcelain", "-b")), before)
+            self.assertIn("This checkout is 1 commit behind origin/main on GitHub. Nothing was merged into it.\n", r.stdout)
+            self.assertIn("1 commit behind", read(self.d, "state", "checkout.md"))
+            subprocess.run(["rm", "-rf", self.d + "/work"], check=True)
+            os.mkdir(self.d + "/work")
+
+    def test_a_fetch_that_fails_is_said_and_stops_nothing(self):
+        self.start()
+        os.rename(self.d + "/src", self.d + "/gone")
+        r = self.start()
+        self.assertEqual((r.returncode, r.stdout.splitlines()),
+                         (0, ["GitHub didn't answer just now. As of the last fetch: This checkout has everything on origin/main.",
+                              "serve serve --hostname 127.0.0.1 --port 4096"]))
 
     def test_ipv6_stops_it(self):
         r = self.start("1 01 80 10 80 lo\nfe80 02 40 20 80 eth0\n")
@@ -305,6 +359,7 @@ class Script(unittest.TestCase):
             alive = [lives(str(p)) for p in (mine, other)]
             os.kill(other, 9)
             self.assertEqual((rc, alive), (want, [False, True]))
+            self.assertEqual(log[0], "exec agent-lfcbot agent-behind")   # the note is fresh when the screen opens
             self.assertRegex(next(l for l in log if " -it " in l), r"^exec -it -e AGENT_ATTACH=[0-9a-f]{16} agent-lfcbot opencode --server http://127\.0\.0\.1:4096$")
 
     def test_claude_up_gets_ssh_keys_and_no_engine_key(self):
@@ -369,14 +424,15 @@ class Script(unittest.TestCase):
         self.assertIn("compose -f M:/repo/server/docker/agent/docker-compose.yml build", log)
 
     def test_status_shows_every_machine_when_one_is_down(self):
+        up = "\n  agent-lfcbot: Up 2 hours\n    This checkout is behind.\n  claude-lfcbot: Exited\n"
         rc, _, _ = self.run_agent("status", me="desktop", down="ssh://node3")
-        self.assertEqual((rc, self.out), (0, "server\n  agent-x: Up\ndesktop\n  agent-x: Up\nnode3\n  no answer from its Docker: timed out\n"))
+        self.assertEqual((rc, self.out), (0, "server" + up + "desktop" + up + "node3\n  no answer from its Docker: timed out\n"))
         self.assertEqual(self.hosts, {"ssh://server", "local", "ssh://node3"})
         windows = "'docker' is not recognized as an internal or external command,\r\noperable program or batch file.\n"
         self.run_agent("--on", "node3", "status", down="ssh://node3", error=windows)
         self.assertEqual(self.out, "node3\n  no Docker there\n")
         self.run_agent("--on", "node3", "status")
-        self.assertEqual((self.out, self.hosts), ("node3\n  agent-x: Up\n", {"ssh://node3"}))
+        self.assertEqual((self.out, self.hosts), ("node3" + up, {"ssh://node3"}))
 
     def test_bad_names_and_repos_are_refused(self):
         for args in (("up", "Bad Name", "https://github.com/o/r"), ("up", "ok", "git@github.com:o/r"), ("stop", "../x"), ("attach", ""),

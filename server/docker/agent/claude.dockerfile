@@ -11,6 +11,9 @@ RUN npm install -g --cache /tmp/npm @anthropic-ai/claude-code@${CLAUDE_CODE_VERS
 # The terminal server outlives its last session, so `agent.sh claude attach` never starts it from a terminal that can close.
 RUN echo 'set -s exit-empty off' > /etc/tmux.conf
 COPY sshd_config /etc/ssh/sshd_config
+# Each session starts by saying whether the checkout is behind main.
+RUN mkdir -p /etc/claude-code
+COPY --chmod=0644 managed-settings.json /etc/claude-code/managed-settings.json
 COPY claude-workspace.sh /usr/local/bin/claude-workspace
 USER attempt
 CMD ["claude-workspace"]
