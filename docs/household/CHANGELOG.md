@@ -10,11 +10,15 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
-- **feat: `openwebui_push.py` installs the saved check (2026-12-29; not deployed).** Each `--agent X --apply` creates or
+- **feat: `openwebui_push.py` installs the saved check (2026-12-29; deployed 2026-12-30).** Each `--agent X --apply` creates or
   updates the function of the entry below, switches it on and adds it to that model's `filterIds`, keeping any other
   filter; it fails if Open WebUI does not report it back active. `--without-check` detaches it. It needs an admin's key.
+  - **Live since 2026-12-30** in Household, Health and Meals: check 0.1.1, up to date and attached on all three. The live
+    check gave 0 FAIL and 3 WARN (Health has no calendar feed, as before), and Open WebUI logged no filter error.
+    **Not seen live yet:** a Household answer (the live check asks only Health and Meals), a correction, and a real save
+    after an OK.
   - **Tests:** `test_openwebui_push.py` 16 (two new), mutation-checked six ways, each red.
-- **fix: no Homie says "saved" when nothing was (2026-12-29; not deployed).** With the entry below live, the real model
+- **fix: no Homie says "saved" when nothing was (2026-12-29; deployed 2026-12-30).** With the entry below live, the real model
   (`qwen3-vl:A3B`, three tries a case) passed Household 19/21, Health 15/18 and Meals 14/18: no wrong date and no write
   before an OK, but 4 of 57 answers said a change was saved when it was not. After the OK the model skipped the tool
   call, or had only refused ones, and no code read its answer.
@@ -26,7 +30,8 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
     the note: "It is now logged, and the next date will be worked out" was excused for its "will". **0.1.1** reads each
     part of a sentence on its own, and a "will", "not" or "once" excuses only the part it belongs to.
   - **What it cannot do:** the words are on screen while they stream, until the answer ends. A claim with no change
-    waiting and no tool call is caught by its wording only. Home keeps only words, so it needs its own (not deployed).
+    waiting and no tool call is caught by its wording only. A known miss, found on the saved test answers: "These are now
+    on the shopping list for Aldi" stays, with "Nothing is saved yet" under it. Home keeps only words, so it needs its own (not deployed).
   - **Eval:** answers go through the check, and each run counts false "saved" answers and those left standing.
     `--no-check`, `--case` and `--prompt` are for before-and-after runs. The model's own words, without and with the date
     line: `log_visit` 12 and 14 of 20, Meals' `shopping` 16 and 17, `shopping_plan` 20 and 5 (a plain "OK", no list).
