@@ -5,7 +5,12 @@ services:
   proxy:
     container_name: claude-${AGENT_PROJECT}-proxy
     extra_hosts: !reset []   # no engine: Claude's model is at Anthropic
-    volumes: ["./squid-claude.conf:/etc/squid/squid.conf:ro"]
+    build: !override
+      context: .
+      dockerfile_inline: |
+        FROM agent-proxy:1
+        COPY --chmod=0644 squid-claude.conf /etc/squid/squid.conf
+    image: claude-proxy:1
 
   agent:
     build: !override {context: ., dockerfile: claude.dockerfile}

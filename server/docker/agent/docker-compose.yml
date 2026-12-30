@@ -4,6 +4,9 @@
 #   agent-net   internal AND isolated: no route out, and no address of this server on it. `internal` alone still lets a
 #               container reach the host's own ports (the household's, ssh) through the bridge's gateway address.
 #   egress      the proxy's way out. Only the proxy is on it.
+#
+# No file is mounted from this folder: the engine may be on another machine (`agent.sh --on`), where a mounted file would
+# arrive as an empty folder. Settings are in the images, so a change needs `build`, then `remove` and `up`.
 name: agent-${AGENT_PROJECT:?use server/scripts/agent.sh}
 
 services:
@@ -15,7 +18,8 @@ services:
     container_name: agent-${AGENT_PROJECT}-proxy
     restart: unless-stopped
     networks: [agent-net, egress]
-    extra_hosts: ["host.docker.internal:host-gateway"]
+    # The two model engines, as squid.conf and opencode.jsonc name them. agent.sh fills in the addresses.
+    extra_hosts: ["engine-server:${ENGINE_SERVER:?use server/scripts/agent.sh}", "engine-node3:${ENGINE_NODE3:?use server/scripts/agent.sh}"]
     read_only: true
     tmpfs: [/var/run/squid, /var/cache/squid, /tmp]
     cap_drop: [ALL]
@@ -27,6 +31,7 @@ services:
     build:
       context: .
       dockerfile: agent.dockerfile
+      additional_contexts: {read-budget: ../../../opencode/plugins/read-budget}
     image: agent:1
     container_name: agent-${AGENT_PROJECT}
     labels: ["homelab.agent=${AGENT_PROJECT}"]
@@ -58,12 +63,10 @@ services:
       - work:/work
       - state:/state
       - cache:/cache
-      - ./opencode.jsonc:/etc/agent/opencode.jsonc:ro
-      - ../../../opencode/plugins/read-budget:/etc/agent/read-budget:ro
-    # The limits of the 2026-12-28 server test, which cost qwen3.6 2 to 4%.
-    cpus: 2
+    # Per machine, from agent.sh.
+    cpus: ${AGENT_CPUS:?use server/scripts/agent.sh}
     cpu_shares: 2
-    mem_limit: 4g
+    mem_limit: ${AGENT_MEMORY:?use server/scripts/agent.sh}
     pids_limit: 1024
     read_only: true
     tmpfs: ["/tmp:exec,size=2g", "/home/attempt:exec,size=512m,uid=1001,gid=1001"]
