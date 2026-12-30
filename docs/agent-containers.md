@@ -26,7 +26,7 @@ Written 2026-12-28, widened 2026-12-29. The owner's goals:
 | CPU | Ryzen 7 3700X, 8 cores | Ryzen 9 5950X, 16 cores | Ryzen 7 5800X3D, 8 cores |
 | Docker | Engine, running | **None** (2026-12-29): no Docker, no WSL, and virtualization is off in the firmware. Docker Desktop was chosen on 2026-11-24 ([container-runs.md](container-runs.md) → "Decided") | Docker Desktop 29.10.1, not set to start at sign-in (2026-12-29) |
 | Up when | Always | After someone signs in to Windows | When the owner opens Docker Desktop |
-| Gives way to | `qwen3.6`: 2 CPUs a workspace, low priority (tested below) | Games and video renders: the workspace stops | The owner's own use |
+| Gives way to | `qwen3.6`: 2 CPUs a workspace, low priority (tested below) | Games and video renders: the workspace stops ([node3/README.md](../node3/README.md) → "Hosting agent workspaces") | The owner's own use |
 | Memory to spare | About 16 GB beside `qwen3.6` (2026-11-06) | Tight when its own `qwen3.6` seat is loaded: that seat keeps about 15.6 GB of experts in system RAM (arithmetic, 32 layers of 0.488 GB) | WSL is capped at 12 GB, and the desktop has a crash history |
 | Order | 1 | 2 | 3: only what needs this machine, or when the others are busy |
 
