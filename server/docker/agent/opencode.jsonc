@@ -1,6 +1,6 @@
 {
-  // OpenCode inside the agent container (docs/agent-containers.md). The model entry and its limits match
-  // opencode/global/opencode.jsonc (tests/test_agent_stack.py compares them).
+  // OpenCode inside the agent container (docs/agent-containers.md). The model entries and their limits match
+  // opencode/global/opencode.jsonc (tests/test_agent_stack.py compares them). The server's is the default; /models picks the other.
   "$schema": "https://opencode.ai/config.json",
   "model": "llamacpp-server/qwen3.6:35b-a3b-coding",
   "update": "disable",
@@ -19,7 +19,22 @@
         }
       },
       "settings": {
-        "baseURL": "http://host.docker.internal:8090/v1",
+        "baseURL": "http://engine-server:8090/v1",
+        "apiKey": "{env:LLAMACPP_API_KEY}"
+      }
+    },
+    "llamacpp-node3": {
+      "package": "aisdk:@ai-sdk/openai-compatible",
+      "models": {
+        "qwen3.6:35b-a3b-coding": {
+          "name": "Qwen3.6 35B-A3B Coding (Node3, on demand)",
+          "capabilities": { "tools": true, "input": ["text"], "output": ["text"] },
+          "cost": { "input": 0, "output": 0, "cache": { "read": 0, "write": 0 } },
+          "limit": { "context": 65536, "output": 16384 }
+        }
+      },
+      "settings": {
+        "baseURL": "http://engine-node3:8090/v1",
         "apiKey": "{env:LLAMACPP_API_KEY}"
       }
     }

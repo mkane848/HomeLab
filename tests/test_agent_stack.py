@@ -12,23 +12,28 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import unittest
+from unittest import mock
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 AGENT = os.path.join(ROOT, "server", "docker", "agent")
 STUB = '''#!/bin/bash
-echo "$*" >> "$STUB_LOG"
+echo "$*" >> "$STUB_LOG"; echo "HOST ${DOCKER_HOST:-local}" >> "$STUB_LOG"
+[ -z "$STUB_DOWN" ] || [ "$DOCKER_HOST" != "$STUB_DOWN" ] || { printf "$STUB_ERROR" >&2; exit 1; }
 case "$1 $2" in
   "ps --filter") echo "$STUB_RUNNING" ;;
+  "ps -a") echo "ssh: a warning" >&2; echo "agent-x: Up" ;;
   "container inspect") [ -n "$STUB_EXISTS" ] ;;
   "network inspect") echo "$STUB_NET" ;;
   "inspect -f") echo "$STUB_STATE" ;;
   "exec -it")   # two terminals' clients, this one's and another's, and then maybe a dropped connection
     env "$4" sleep 30 >/dev/null 2>&1 & echo "MINE $!" >> "$STUB_LOG"
     AGENT_ATTACH=other sleep 30 >/dev/null 2>&1 & echo "OTHER $!" >> "$STUB_LOG"
-    [ -z "$STUB_DROP" ] || kill -HUP $PPID ;;
+    [ -z "$STUB_DROP" ] || kill -$STUB_DROP $PPID ;;
+  "exec -i") shift 3; exec "$@" ;;
   "exec agent-lfcbot"|"exec claude-lfcbot") shift 2; exec "$@" ;;
-  "compose -f") echo "ENV key=$LLAMACPP_API_KEY pw=${#OPENCODE_PASSWORD} ssh=$AGENT_SSH_KEYS" >> "$STUB_LOG" ;;
+  "compose -f") echo "ENV key=$LLAMACPP_API_KEY pw=${#OPENCODE_PASSWORD} ssh=$AGENT_SSH_KEYS engines=$ENGINE_SERVER,$ENGINE_NODE3 limits=$AGENT_CPUS,$AGENT_MEMORY" >> "$STUB_LOG" ;;
 esac
 '''
 
@@ -38,8 +43,16 @@ def read(*parts):
         return f.read()
 
 
+def lives(pid):
+    try:
+        return read("/proc", pid, "stat").rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
+
+
 def config(*files):
-    env = dict(os.environ, AGENT_PROJECT="t", AGENT_REPO="r", LLAMACPP_API_KEY="k", OPENCODE_PASSWORD="p", AGENT_SSH_KEYS="keys")
+    env = dict(os.environ, AGENT_PROJECT="t", AGENT_REPO="r", LLAMACPP_API_KEY="k", OPENCODE_PASSWORD="p", AGENT_SSH_KEYS="keys",
+               ENGINE_SERVER="192.0.2.1", ENGINE_NODE3="192.0.2.2", AGENT_CPUS="2", AGENT_MEMORY="4g")
     args = [a for f in files for a in ("-f", os.path.join(AGENT, f))]
     return json.loads(subprocess.run(["docker", "compose", *args, "config", "--format", "json"],
                                      env=env, capture_output=True, text=True, check=True).stdout)
@@ -69,12 +82,11 @@ class Compose(unittest.TestCase):
             self.assertNotIn("network_mode", s)
 
     def test_mounts(self):
-        binds = {v["target"]: v.get("read_only") for v in self.agent["volumes"] if v["type"] == "bind"}
-        self.assertEqual(binds, {"/etc/agent/opencode.jsonc": True, "/etc/agent/read-budget": True})
-        self.assertEqual({v["target"] for v in self.agent["volumes"] if v["type"] == "volume"}, {"/work", "/state", "/cache"})
+        # No bind mount: on another machine's Docker it arrives as an empty folder.
+        self.assertEqual({(v["type"], v["target"]) for v in self.agent["volumes"]}, {("volume", t) for t in ("/work", "/state", "/cache")})
         self.assertNotIn("volumes", self.proxy)
 
-    def test_hardening_and_measured_limits(self):
+    def test_hardening_and_limits(self):
         for s in (self.agent, self.proxy):
             self.assertEqual((s["cap_drop"], s["security_opt"], s["read_only"]), (["ALL"], ["no-new-privileges:true"], True))
             self.assertFalse(s.get("privileged") or s.get("cap_add"))
@@ -97,10 +109,10 @@ class ClaudeCompose(unittest.TestCase):
         self.assertEqual(set(env) - set(old), {"AGENT_SSH_KEYS", "DISABLE_AUTOUPDATER"})
         own = {"build", "container_name", "environment", "healthcheck", "image", "tmpfs", "volumes"}
         self.assertEqual({k: v for k, v in a.items() if k not in own}, {k: v for k, v in was.items() if k not in own})
-        self.assertEqual([(v["type"], v["source"], v["target"], v["read_only"]) for v in p["volumes"]],
-                         [("bind", os.path.realpath(os.path.join(AGENT, "squid-claude.conf")), "/etc/squid/squid.conf", True)])
+        self.assertEqual((p["image"], p["build"]["dockerfile_inline"].split("\n")[:2]),
+                         ("claude-proxy:1", ["FROM agent-proxy:1", "COPY --chmod=0644 squid-claude.conf /etc/squid/squid.conf"]))
         self.assertNotIn("extra_hosts", p)
-        own = {"container_name", "extra_hosts", "volumes"}
+        own = {"build", "container_name", "extra_hosts", "image"}
         self.assertEqual({k: v for k, v in p.items() if k not in own},
                          {k: v for k, v in base["services"]["proxy"].items() if k not in own})
         self.assertEqual(c["networks"]["agent-net"]["driver_opts"], base["networks"]["agent-net"]["driver_opts"])
@@ -125,18 +137,28 @@ class Files(unittest.TestCase):
                          ["http_access allow CONNECT web tls", "http_access deny CONNECT",
                           "http_access allow engine engine_port engine_api", "http_access deny all"])
         for want in ("acl web dstdomain github.com registry.npmjs.org nodejs.org", "acl tls port 443", "acl engine_port port 8090",
-                     "acl engine dstdomain host.docker.internal", "acl engine_api urlpath_regex ^/v1/"):
+                     "acl engine dstdomain engine-server engine-node3", "acl engine_api urlpath_regex ^/v1/"):
             self.assertIn(want, lines)
         self.assertEqual(sum(l.startswith("acl ") for l in lines), 6)
 
-    def test_model_matches_the_fleet_config(self):
-        a = jsonc(read("server", "docker", "agent", "opencode.jsonc"))
-        provider, model = a["model"].split("/", 1)
-        fleet = jsonc(read("opencode", "global", "opencode.jsonc"))["providers"][provider]["models"][model]
-        mine = a["providers"][provider]["models"][model]
-        for k in ("limit", "capabilities"):
-            self.assertEqual(mine[k], fleet[k])
-        self.assertEqual(a["providers"][provider]["settings"]["apiKey"], "{env:LLAMACPP_API_KEY}")
+    def test_models_match_the_fleet_config(self):
+        a, fleet = jsonc(read("server", "docker", "agent", "opencode.jsonc")), jsonc(read("opencode", "global", "opencode.jsonc"))
+        hosts = {h.split("=")[0]: h.split("=")[1] for h in config("docker-compose.yml")["services"]["proxy"]["extra_hosts"]}
+        self.assertEqual(hosts, {"engine-server": "192.0.2.1", "engine-node3": "192.0.2.2"})
+        self.assertEqual(a["model"], "llamacpp-server/qwen3.6:35b-a3b-coding")
+        for machine in ("server", "node3"):
+            mine, theirs = (c["providers"]["llamacpp-" + machine] for c in (a, fleet))
+            for name, model in mine["models"].items():
+                for k in ("limit", "capabilities"):
+                    self.assertEqual(model[k], theirs["models"][name][k])
+            self.assertEqual(mine["settings"], {"baseURL": f"http://engine-{machine}:8090/v1", "apiKey": "{env:LLAMACPP_API_KEY}"})
+
+    def test_the_image_holds_the_settings(self):
+        lines = read("server", "docker", "agent", "agent.dockerfile").splitlines()
+        for want in ("COPY --chmod=0644 opencode.jsonc /etc/agent/opencode.jsonc", "COPY --chmod=0755 --from=read-budget . /etc/agent/read-budget"):
+            self.assertIn(want, lines)
+        got = config("docker-compose.yml")["services"]["agent"]["build"]["additional_contexts"]["read-budget"]
+        self.assertTrue(os.path.isfile(os.path.join(got, "index.js")), got)
 
 
 class Entrypoint(unittest.TestCase):
@@ -207,7 +229,7 @@ class Entrypoint(unittest.TestCase):
 
 
 class Script(unittest.TestCase):
-    def run_agent(self, *args, running="", exists="", net="true isolated false [invalid IP]", state="0 healthy", drop="", keys=""):
+    def run_agent(self, *args, running="", exists="", net="true isolated false [invalid IP]", state="0 healthy", drop="", keys="", me="server", down="", pub="", wsl="3.0.3.0", error=""):
         with tempfile.TemporaryDirectory() as d:
             stub, log = os.path.join(d, "docker"), os.path.join(d, "log")
             with open(stub, "w") as f:
@@ -217,18 +239,35 @@ class Script(unittest.TestCase):
             os.mkdir(os.path.join(d, ".ssh"))
             with open(os.path.join(d, ".ssh", "authorized_keys"), "w") as f:
                 f.write(keys)
+            for path, text in ((".ssh/id.pub", pub), (".config/opencode/.secrets/llamacpp-api-key", "deskkey"),
+                               ("wsl.exe", f"#!/bin/bash\nprintf 'WSL-Version: {wsl}\\r\\nKernel: 6.18.9\\r\\n' | iconv -t UTF-16LE\n"),
+                               ("ssh", '#!/bin/bash\n[ "$2" != wsl ] || exec wsl.exe\n'
+                                       '[ "$2" = server ] && echo "hostname 192.0.2.1" || echo "hostname $2"\n')):
+                os.makedirs(os.path.dirname(os.path.join(d, path)), exist_ok=True)
+                with open(os.path.join(d, path), "w") as f:
+                    f.write(text)
+            for tool in ("ssh", "wsl.exe"):
+                os.chmod(os.path.join(d, tool), 0o755)
             env = dict(os.environ, DOCKER=stub, HOME=d, STUB_LOG=log, STUB_RUNNING=running, STUB_EXISTS=exists,
-                       STUB_NET=net, STUB_STATE=state, STUB_DROP=drop, LLAMACPP_API_KEY="sekret")
+                       STUB_NET=net, STUB_STATE=state, STUB_DROP=drop, STUB_DOWN=down, STUB_ERROR=error, AGENT_HERE=me,
+                       PATH=d + ":" + os.environ["PATH"], LLAMACPP_API_KEY="sekret" if me == "server" else "")
             r = subprocess.run(["bash", os.path.join(ROOT, "server", "scripts", "agent.sh"), *args], env=env, capture_output=True, text=True)
             with open(log) as f:
-                return r.returncode, r.stderr, f.read().splitlines()
+                log = f.read().splitlines()
+            for l in log:   # the guard works on after the script has gone
+                for _ in range(60 if l.startswith("MINE") else 0):
+                    if not lives(l.split()[1]):
+                        break
+                    time.sleep(0.1)
+            self.out, self.hosts = r.stdout, {l[5:] for l in log if l.startswith("HOST ")}
+            return r.returncode, r.stderr, [l for l in log if not l.startswith("HOST ")]
 
     UP = ("up", "lfcbot", "https://github.com/o/r")
 
     def test_up_passes_the_key_through_the_environment_only(self):
         rc, _, log = self.run_agent(*self.UP)
         self.assertEqual(rc, 0)
-        self.assertIn("ENV key=sekret pw=48 ssh=", log)
+        self.assertIn("ENV key=sekret pw=48 ssh= engines=host-gateway,127.0.0.1 limits=2,4g", log)
         self.assertFalse([l for l in log if "sekret" in l and not l.startswith("ENV ")])
 
     def test_one_agent_at_a_time(self):
@@ -259,17 +298,18 @@ class Script(unittest.TestCase):
         self.assertIn("failed to start", err)
 
     def test_a_terminal_that_goes_away_ends_only_its_own_opencode(self):
-        for drop, want in (("", 0), ("1", 129)):
+        # It quits, its terminal hangs up, or its window is closed and the script is killed outright, as on Windows.
+        for drop, want in (("", 0), ("HUP", -1), ("KILL", -9)):
             rc, _, log = self.run_agent("attach", "lfcbot", drop=drop)
             mine, other = (int(next(l for l in log if l.startswith(w)).split()[1]) for w in ("MINE", "OTHER"))
-            alive = [os.path.exists(f"/proc/{p}/environ") and b"sleep" in open(f"/proc/{p}/cmdline", "rb").read() for p in (mine, other)]
+            alive = [lives(str(p)) for p in (mine, other)]
             os.kill(other, 9)
             self.assertEqual((rc, alive), (want, [False, True]))
-            self.assertRegex(log[0], r"^exec -it -e AGENT_ATTACH=[0-9a-f]{16} agent-lfcbot opencode --server http://127\.0\.0\.1:4096$")
+            self.assertRegex(next(l for l in log if " -it " in l), r"^exec -it -e AGENT_ATTACH=[0-9a-f]{16} agent-lfcbot opencode --server http://127\.0\.0\.1:4096$")
 
     def test_claude_up_gets_ssh_keys_and_no_engine_key(self):
         rc, _, log = self.run_agent("claude", *self.UP, keys="ssh-ed25519 AAAA me")
-        self.assertEqual((rc, [l for l in log if l.startswith("ENV")]), (0, ["ENV key=unused pw=48 ssh=ssh-ed25519 AAAA me"]))
+        self.assertEqual((rc, [l for l in log if l.startswith("ENV")]), (0, ["ENV key=unused pw=48 ssh=ssh-ed25519 AAAA me engines=unused,unused limits=2,4g"]))
         self.assertRegex(next(l for l in log if l.startswith("compose")), r"docker-compose\.yml -f \S+docker-compose\.claude\.yml up --no-start --no-build$")
         self.assertIn("claude-lfcbot_agent-net", next(l for l in log if l.startswith("network inspect")))
         self.assertIn("start claude-lfcbot-proxy claude-lfcbot", log)
@@ -286,14 +326,57 @@ class Script(unittest.TestCase):
     def test_claude_commands_touch_only_the_claude_containers(self):
         self.assertEqual(self.run_agent("claude", "stop", "lfcbot")[2], ["stop claude-lfcbot claude-lfcbot-proxy"])
         self.assertEqual(self.run_agent("claude", "remove", "lfcbot")[2], ["rm -f claude-lfcbot claude-lfcbot-proxy"])
-        rc, _, log = self.run_agent("claude", "attach", "lfcbot", drop="1")
+        rc, _, log = self.run_agent("claude", "attach", "lfcbot", drop="KILL")
         os.kill(int(next(l for l in log if l.startswith("OTHER")).split()[1]), 9)
-        self.assertRegex(log[0], r"^exec -it -e AGENT_ATTACH=[0-9a-f]{16} claude-lfcbot tmux new-session -A -s claude -c /work claude$")
-        self.assertTrue(any(l.startswith("exec claude-lfcbot bash -c") for l in log))
+        self.assertRegex(next(l for l in log if " -it " in l), r"^exec -it -e AGENT_ATTACH=[0-9a-f]{16} claude-lfcbot tmux new-session -A -s claude -c /work claude$")
+        self.assertTrue(any(l.startswith("exec -i claude-lfcbot bash -c") for l in log))
 
     def test_claude_build_puts_its_image_on_the_agents(self):
         builds = [re.sub(r"\S+/", "", l) for l in self.run_agent("claude", "build")[2] if l.startswith("compose")]
-        self.assertEqual(builds, ["compose -f docker-compose.yml build", "compose -f docker-compose.yml -f docker-compose.claude.yml build agent"])
+        self.assertEqual(builds, ["compose -f docker-compose.yml build", "compose -f docker-compose.yml -f docker-compose.claude.yml build"])
+
+    def test_on_another_machine(self):
+        rc, err, log = self.run_agent("--on", "server", *self.UP, me="desktop")
+        self.assertEqual((rc, self.hosts), (0, {"ssh://server"}))
+        # The server's engine is on that Docker's own host. node3 has no address here, so it is left out, and said.
+        self.assertIn("ENV key=deskkey pw=48 ssh= engines=host-gateway,127.0.0.1 limits=2,4g", log)
+        self.assertIn("no address for node3", err)
+        rc, _, log = self.run_agent(*self.UP, me="desktop")
+        self.assertEqual((rc, self.hosts), (0, {"local"}))
+        self.assertIn("ENV key=deskkey pw=48 ssh= engines=192.0.2.1,127.0.0.1 limits=4,6g", log)
+        for bad in (("--on",), ("--on", "", "status"), ("--on", "server desktop", "status"), ("--on", "elsewhere", "status")):
+            self.assertEqual(self.run_agent(*bad)[::2], (1, []))
+
+    def test_claude_from_the_desktop_lets_in_the_desktops_own_keys(self):
+        for where in ((), ("--on", "server")):
+            rc, _, log = self.run_agent(*where, "claude", *self.UP, me="desktop", keys="theirs", pub="mine")
+            self.assertEqual((rc, "ssh=mine " in next(l for l in log if l.startswith("ENV"))), (0, True))
+
+    def test_no_agent_on_a_wsl_that_lets_containers_out(self):
+        for where in ((), ("--on", "node3")):
+            for wsl, want in (("3.0.3.0", 0), ("3.0.10", 0), ("2.7.14.0", 1), ("3.0.2.9", 1), ("", 1)):
+                rc, err, log = self.run_agent(*where, *self.UP, me="desktop", wsl=wsl, exists="1")
+                self.assertEqual((rc, bool([l for l in log if l.startswith("start")])), (want, not want), wsl)
+        self.assertEqual(self.run_agent("--on", "server", *self.UP, me="desktop", wsl="2.7.14.0")[0], 0)
+
+    def test_git_bash_gives_docker_windows_paths(self):
+        with tempfile.TemporaryDirectory() as d:
+            with open(os.path.join(d, "cygpath"), "w") as f:
+                f.write('#!/bin/bash\n[ "$1" = -m ] && echo M:/repo\n')
+            os.chmod(f.name, 0o755)
+            with mock.patch.dict(os.environ, PATH=d + ":" + os.environ["PATH"]):
+                log = self.run_agent("claude", "build", me="desktop")[2]
+        self.assertIn("compose -f M:/repo/server/docker/agent/docker-compose.yml build", log)
+
+    def test_status_shows_every_machine_when_one_is_down(self):
+        rc, _, _ = self.run_agent("status", me="desktop", down="ssh://node3")
+        self.assertEqual((rc, self.out), (0, "server\n  agent-x: Up\ndesktop\n  agent-x: Up\nnode3\n  no answer from its Docker: timed out\n"))
+        self.assertEqual(self.hosts, {"ssh://server", "local", "ssh://node3"})
+        windows = "'docker' is not recognized as an internal or external command,\r\noperable program or batch file.\n"
+        self.run_agent("--on", "node3", "status", down="ssh://node3", error=windows)
+        self.assertEqual(self.out, "node3\n  no Docker there\n")
+        self.run_agent("--on", "node3", "status")
+        self.assertEqual((self.out, self.hosts), ("node3\n  agent-x: Up\n", {"ssh://node3"}))
 
     def test_bad_names_and_repos_are_refused(self):
         for args in (("up", "Bad Name", "https://github.com/o/r"), ("up", "ok", "git@github.com:o/r"), ("stop", "../x"), ("attach", ""),
