@@ -10,11 +10,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **server: a workspace says when its checkout is behind main (2026-12-29; not deployed).** `agent-behind` fetches when a
   workspace starts, on `agent.sh attach` and `status`, and at the start of each Claude session, and tells the agent. A
   checkout nobody has worked in moves to main; any other stays. An existing workspace gets it with `build`, `remove`, `up`.
-- **server: agent workspaces on any machine (2026-12-29; not deployed).** `agent.sh --on server|desktop|node3` works through
-  Docker over ssh, `status` shows all three, and OpenCode can use the engine on the server or on node3. On Docker
-  Desktop, `up` needs WSL 3.0.3 or later (CVE-2026-112917). The settings are now in the images, so **after updating the
-  checkout, `build`, then `remove` and `up` an existing OpenCode workspace**: an old one would read the new config with the
-  old proxy. Volumes are kept, and a Claude workspace can stay as it is.
+- **server: agent workspaces on any machine (2026-12-29; tried on the desktop, not deployed).** `agent.sh --on
+  server|desktop|node3` works through Docker over ssh, `status` shows all three, and OpenCode can use the engine on the
+  server or on node3. On Docker Desktop, `up` needs WSL 3.0.3 or later (CVE-2026-112917). The settings are now in the
+  images, so **after updating the checkout, `build`, then `remove` and `up` an existing OpenCode workspace**: an old one
+  would read the new config with the old proxy. Volumes are kept, and a Claude workspace can stay as it is. Closing a
+  window no longer leaves its `attach` screen running in the container.
 - **docs: the container plan covers all three machines (2026-12-29; nothing installed).** `docs/agent-containers.md` now
   plans OpenCode and Claude workspaces on the server, node3 and the desktop, with the model chosen separately. It says which
   Claude sessions can move, how work is pushed, and the steps in order. The first trial's result is recorded,

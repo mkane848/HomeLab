@@ -12,6 +12,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -19,7 +20,7 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 AGENT = os.path.join(ROOT, "server", "docker", "agent")
 STUB = '''#!/bin/bash
 echo "$*" >> "$STUB_LOG"; echo "HOST ${DOCKER_HOST:-local}" >> "$STUB_LOG"
-[ -z "$STUB_DOWN" ] || [ "$DOCKER_HOST" != "$STUB_DOWN" ] || exit 1
+[ -z "$STUB_DOWN" ] || [ "$DOCKER_HOST" != "$STUB_DOWN" ] || { printf "$STUB_ERROR" >&2; exit 1; }
 case "$1 $2" in
   "ps --filter") echo "$STUB_RUNNING" ;;
   "ps -a") echo "ssh: a warning" >&2; printf 'agent-lfcbot: Up 2 hours\nclaude-lfcbot: Exited\n' ;;
@@ -29,7 +30,8 @@ case "$1 $2" in
   "exec -it")   # two terminals' clients, this one's and another's, and then maybe a dropped connection
     env "$4" sleep 30 >/dev/null 2>&1 & echo "MINE $!" >> "$STUB_LOG"
     AGENT_ATTACH=other sleep 30 >/dev/null 2>&1 & echo "OTHER $!" >> "$STUB_LOG"
-    [ -z "$STUB_DROP" ] || kill -HUP $PPID ;;
+    [ -z "$STUB_DROP" ] || kill -$STUB_DROP $PPID ;;
+  "exec -i") shift 3; exec "$@" ;;
   "exec agent-lfcbot"|"exec claude-lfcbot")
     [ "$3" != agent-behind ] || { echo "OCI runtime error"; echo "This checkout is behind."; exit; }
     shift 2; exec "$@" ;;
@@ -41,6 +43,13 @@ esac
 def read(*parts):
     with open(os.path.join(ROOT, *parts), encoding="utf-8") as f:
         return f.read()
+
+
+def lives(pid):
+    try:
+        return read("/proc", pid, "stat").rsplit(")", 1)[1].split()[0] != "Z"
+    except FileNotFoundError:
+        return False
 
 
 def config(*files):
@@ -274,7 +283,7 @@ class Entrypoint(unittest.TestCase):
 
 
 class Script(unittest.TestCase):
-    def run_agent(self, *args, running="", exists="", net="true isolated false [invalid IP]", state="0 healthy", drop="", keys="", me="server", down="", pub="", wsl="3.0.3.0"):
+    def run_agent(self, *args, running="", exists="", net="true isolated false [invalid IP]", state="0 healthy", drop="", keys="", me="server", down="", pub="", wsl="3.0.3.0", error=""):
         with tempfile.TemporaryDirectory() as d:
             stub, log = os.path.join(d, "docker"), os.path.join(d, "log")
             with open(stub, "w") as f:
@@ -294,11 +303,16 @@ class Script(unittest.TestCase):
             for tool in ("ssh", "wsl.exe"):
                 os.chmod(os.path.join(d, tool), 0o755)
             env = dict(os.environ, DOCKER=stub, HOME=d, STUB_LOG=log, STUB_RUNNING=running, STUB_EXISTS=exists,
-                       STUB_NET=net, STUB_STATE=state, STUB_DROP=drop, STUB_DOWN=down, AGENT_HERE=me,
+                       STUB_NET=net, STUB_STATE=state, STUB_DROP=drop, STUB_DOWN=down, STUB_ERROR=error, AGENT_HERE=me,
                        PATH=d + ":" + os.environ["PATH"], LLAMACPP_API_KEY="sekret" if me == "server" else "")
             r = subprocess.run(["bash", os.path.join(ROOT, "server", "scripts", "agent.sh"), *args], env=env, capture_output=True, text=True)
             with open(log) as f:
                 log = f.read().splitlines()
+            for l in log:   # the guard works on after the script has gone
+                for _ in range(60 if l.startswith("MINE") else 0):
+                    if not lives(l.split()[1]):
+                        break
+                    time.sleep(0.1)
             self.out, self.hosts = r.stdout, {l[5:] for l in log if l.startswith("HOST ")}
             return r.returncode, r.stderr, [l for l in log if not l.startswith("HOST ")]
 
@@ -338,14 +352,15 @@ class Script(unittest.TestCase):
         self.assertIn("failed to start", err)
 
     def test_a_terminal_that_goes_away_ends_only_its_own_opencode(self):
-        for drop, want in (("", 0), ("1", 129)):
+        # It quits, its terminal hangs up, or its window is closed and the script is killed outright, as on Windows.
+        for drop, want in (("", 0), ("HUP", -1), ("KILL", -9)):
             rc, _, log = self.run_agent("attach", "lfcbot", drop=drop)
             mine, other = (int(next(l for l in log if l.startswith(w)).split()[1]) for w in ("MINE", "OTHER"))
-            alive = [os.path.exists(f"/proc/{p}/environ") and b"sleep" in open(f"/proc/{p}/cmdline", "rb").read() for p in (mine, other)]
+            alive = [lives(str(p)) for p in (mine, other)]
             os.kill(other, 9)
             self.assertEqual((rc, alive), (want, [False, True]))
             self.assertEqual(log[0], "exec agent-lfcbot agent-behind")   # the note is fresh when the screen opens
-            self.assertRegex(log[1], r"^exec -it -e AGENT_ATTACH=[0-9a-f]{16} agent-lfcbot opencode --server http://127\.0\.0\.1:4096$")
+            self.assertRegex(next(l for l in log if " -it " in l), r"^exec -it -e AGENT_ATTACH=[0-9a-f]{16} agent-lfcbot opencode --server http://127\.0\.0\.1:4096$")
 
     def test_claude_up_gets_ssh_keys_and_no_engine_key(self):
         rc, _, log = self.run_agent("claude", *self.UP, keys="ssh-ed25519 AAAA me")
@@ -366,10 +381,10 @@ class Script(unittest.TestCase):
     def test_claude_commands_touch_only_the_claude_containers(self):
         self.assertEqual(self.run_agent("claude", "stop", "lfcbot")[2], ["stop claude-lfcbot claude-lfcbot-proxy"])
         self.assertEqual(self.run_agent("claude", "remove", "lfcbot")[2], ["rm -f claude-lfcbot claude-lfcbot-proxy"])
-        rc, _, log = self.run_agent("claude", "attach", "lfcbot", drop="1")
+        rc, _, log = self.run_agent("claude", "attach", "lfcbot", drop="KILL")
         os.kill(int(next(l for l in log if l.startswith("OTHER")).split()[1]), 9)
-        self.assertRegex(log[0], r"^exec -it -e AGENT_ATTACH=[0-9a-f]{16} claude-lfcbot tmux new-session -A -s claude -c /work claude$")
-        self.assertTrue(any(l.startswith("exec claude-lfcbot bash -c") for l in log))
+        self.assertRegex(next(l for l in log if " -it " in l), r"^exec -it -e AGENT_ATTACH=[0-9a-f]{16} claude-lfcbot tmux new-session -A -s claude -c /work claude$")
+        self.assertTrue(any(l.startswith("exec -i claude-lfcbot bash -c") for l in log))
 
     def test_claude_build_puts_its_image_on_the_agents(self):
         builds = [re.sub(r"\S+/", "", l) for l in self.run_agent("claude", "build")[2] if l.startswith("compose")]
@@ -413,6 +428,9 @@ class Script(unittest.TestCase):
         rc, _, _ = self.run_agent("status", me="desktop", down="ssh://node3")
         self.assertEqual((rc, self.out), (0, "server" + up + "desktop" + up + "node3\n  no answer from its Docker: timed out\n"))
         self.assertEqual(self.hosts, {"ssh://server", "local", "ssh://node3"})
+        windows = "'docker' is not recognized as an internal or external command,\r\noperable program or batch file.\n"
+        self.run_agent("--on", "node3", "status", down="ssh://node3", error=windows)
+        self.assertEqual(self.out, "node3\n  no Docker there\n")
         self.run_agent("--on", "node3", "status")
         self.assertEqual((self.out, self.hosts), ("node3" + up, {"ssh://node3"}))
 
