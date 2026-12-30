@@ -52,7 +52,7 @@ lists both, and its proxy allows port 8090 and `/v1/` on both. `qwen3.6` on the 
 **Docker Desktop's extra condition.** Before WSL 3.0.3, a container on it could get past its limits and reach services on the PC
 and files the signed-in user can open: CVE-2026-112917, fixed by Docker Desktop 4.98.0 together with WSL 3.0.3
 ([Docker Desktop, "Release notes"](https://docs.docker.com/desktop/release-notes/), 4.98.0). So `up` refuses on the desktop and
-node3 until `wsl --update` has run. The desktop had 4.102.0 with WSL 2.7.14 on 2026-12-29.
+node3 until `wsl --update` has run. The desktop went from WSL 2.7.14 to 3.0.5 on 2026-12-29.
 
 **Limits.** The server keeps the tested 2 CPUs and 4 GB. The others get 4 CPUs and 6 GB, which is not measured.
 
@@ -264,7 +264,7 @@ owner's yes.
 | # | Step | What it gives | Who |
 |---|---|---|---|
 | 0 | **Done 2026-12-28:** the server test, both workspaces on the server, the first trial | LFCbot in a container | |
-| 1 | **Any host.** Settings in the images; `agent.sh --on <machine>`; limits per machine; `status` for all three. **Built 2026-12-29, not installed;** the desktop needs `wsl --update` first. Then, as its own PR: checkouts that say when they are behind main | Goal 1 for the server and the desktop | agent |
+| 1 | **Any host.** Settings in the images; `agent.sh --on <machine>`; limits per machine; `status` for all three. **Built 2026-12-29 and tried on the desktop.** Then, as its own PR: checkouts that say when they are behind main | Goal 1 for the server and the desktop | agent |
 | 2 | **One command on the desktop:** an `agent` PowerShell command that opens a project's OpenCode in its container, and prints the ssh entry for the Claude app | Goal 2 | agent |
 | 3 | **node3 joins.** Virtualization on in its firmware, at the machine, then Docker Desktop with WSL 3.0.3 or later; then a watcher that stops its workspaces when a game or a render starts (`Get-RunningGame` in `run-window.ps1` detects games) | Goal 1 for node3 | owner: firmware and Docker; agent |
 | 4 | **Pushes and private repos:** the key's place in the workspace, and the proxy's hosts for it | Real work comes out; changing machine works | agent; the owner makes each key and LFCbot's rule |
@@ -287,10 +287,21 @@ which the check took for an address. The second install, the same day, passed:
 - `npm ci` 5 s, `tsc` 4 s, 1,068 LFCbot tests in 83 s; `qwen3.6` answered; the session survived a stop and start;
 - with OpenCode open and idle, the agent used 266 MiB and the proxy 8 MiB.
 
-**A dropped ssh left its OpenCode screen running in the container,** because Docker doesn't end an `exec`'d process with its
-terminal. `agent.sh attach` now ends its own when the terminal goes away; the agent's work is in the server process and goes
-on. A connection that dies without closing is noticed only when sshd gives up on it. Still open:
+On the desktop (2026-12-29, Docker Desktop 4.102, WSL 3.0.5, Git Bash) an OpenCode workspace passed the same checks as on the
+server:
 
+- the network is isolated, the proxy is the only way out, and both engines' `/v1/models` answered with the key;
+- the images built in 55 s on an existing `dev-base:1`; `npm ci` 10 s, LFCbot's tests 30 s; `qwen3.6` on the server answered;
+- the container peaked at 913 MiB, and the PC never had less than 5.8 GB of memory free.
+
+**A closed window left its OpenCode screen running in the container,** about 150 MB each, because Docker doesn't end an
+`exec`'d process with its terminal. `agent.sh` used to tidy up when it ended, but closing a window on Windows leaves it no
+chance to. Now each `attach` holds a second connection to a guard in the container, which ends that window's screen, and no
+other, when the connection ends. The agent's work is in the server process and goes on. Tried on Linux by killing the window's
+processes, and by killing only its ssh connections. A connection that dies without closing is noticed only when sshd gives up
+on it. Still open:
+
+- **The guard on Windows.**
 - **More of the Claude app.** On the server (2026-12-28) the workspace passed its isolation checks and LFCbot's 1,068 tests
   ran in 82 s. On 2026-12-29 the owner's app connected and answered a question about `/work`, so its install and
   sign-in work through the proxy. Not shown yet: an edit, the tests, or a session that outlives the app.
@@ -298,6 +309,5 @@ on. A connection that dies without closing is noticed only when sshd gives up on
 - Two agents at once, and an agent beside the household chat.
 - **`agent.sh --on`, on the real machines.** Tried 2026-12-29 with a container without Docker standing in for the desktop, on
   real Docker over ssh: both builds, `up`, `attach` and a closed terminal, `stop`, `status`, the Claude workspace's ssh
-  login, and a stand-in engine on each of two addresses. Git Bash has only a stand-in test of its paths.
-- **On Docker Desktop, nothing of this plan yet:** the isolated network, Docker over ssh to a Windows machine, ssh into a
-  container through one, and closing a dropped terminal. Step 1 tries them on the desktop before node3.
+  login, and a stand-in engine on each of two addresses.
+- **On Docker Desktop:** the Claude workspace, node3's model, Windows Terminal, and Docker over ssh to a Windows machine.

@@ -63,12 +63,14 @@ isolated() {
   net="$("$D" network inspect -f "$f" "$kind-$1_agent-net")" || net="no network"
   [ "$net" = "true isolated false []" ] || [ "$net" = "true isolated false [invalid IP]" ]
 }
-# Docker leaves an exec'd process running when its terminal goes away, so end this terminal's client by its mark.
-# Other terminals and the server, which does the agent's work, don't carry the mark.
-detach() {
-  trap '' HUP INT TERM
-  "$D" exec "$kind-$1" bash -c 'p="$(grep -lzx "AGENT_ATTACH=$1" /proc/[0-9]*/environ | cut -d/ -f3)"
-    [ -z "$p" ] || { kill $p; sleep 2; kill -9 $p; }' bash "$2" </dev/null >/dev/null 2>&1 || true
+# Docker leaves an exec'd process running when its terminal goes away, and closing a window on Windows ends this script
+# before it can tidy up. So each terminal holds a second connection open, to a guard in the container. When that ends, for
+# whatever reason, the guard ends this terminal's client by its mark. Other terminals, the server that does the agent's
+# work and Claude's tmux sessions don't carry the mark.
+guard() {
+  "$D" exec -i "$kind-$1" bash -c 'cat >/dev/null; sleep 1   # a client that is only starting has no mark yet
+    mine() { grep -lzx "AGENT_ATTACH=$1" /proc/[0-9]*/environ | cut -d/ -f3; }
+    p="$(mine "$1")"; [ -z "$p" ] || { kill $p; sleep 2; kill -9 $(mine "$1"); }' bash "$2" >/dev/null 2>&1
 }
 name() { [[ "${1:-}" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || die "a project name is lower-case letters, digits and dashes"; }
 
@@ -116,10 +118,10 @@ case "${1:-}" in
     die "$kind-$2 is still starting after 2 minutes (a large clone?): see docker logs $kind-$2" ;;
   attach)
     name "${2:-}"; id="$(openssl rand -hex 8)"
-    trap 'detach "$2" "$id"' EXIT; trap 'exit 129' HUP; trap 'exit 143' TERM
+    exec {hold}> >(guard "$2" "$id")   # only this script holds the pipe, so it closes when the script ends or is killed
     client=(opencode --server http://127.0.0.1:4096)
     [ $kind = agent ] || client=(tmux new-session -A -s claude -c /work claude)
-    "$D" exec -it -e "AGENT_ATTACH=$id" "$kind-$2" "${client[@]}" ;;
+    "$D" exec -it -e "AGENT_ATTACH=$id" "$kind-$2" "${client[@]}" {hold}>&- ;;
   stop)   name "${2:-}"; "$D" stop "$kind-$2" "$kind-$2-proxy" ;;
   remove) name "${2:-}"; "$D" rm -f "$kind-$2" "$kind-$2-proxy" ;;
   status)
@@ -127,6 +129,7 @@ case "${1:-}" in
       use "$m"
       if out="$(timeout 20 "$D" ps -a --filter label=homelab.agent --format '{{.Names}}: {{.Status}}' </dev/null 2>&1)"; then
         out="$(grep -E '^(agent|claude)-' <<<"$out")" || out="no workspaces"   # not ssh's own messages
+      elif [[ "$out" = *"not recognized"* || "$out" = *"command not found"* ]]; then out="no Docker there"
       else out="no answer from its Docker: $(tail -n 1 <<<"${out:-timed out}")"; fi
       echo "$m"; sed 's/^/  /' <<<"$out"
     done ;;
