@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **docs: the container plan covers all three machines (2026-12-29; nothing installed).** `docs/agent-containers.md` now
+  plans OpenCode and Claude workspaces on the server, node3 and the desktop, with the model chosen separately. It says which
+  Claude sessions can move, how work is pushed, and the steps in order. The first trial's result is recorded,
+  the Claude app's first connection too, and step 1 now has checkouts say when they are behind main.
 - **server: a Claude Code workspace beside the OpenCode one (2026-12-28; not deployed).** `agent.sh claude ...` runs
   `claude-<project>`: the agent container's network and limits, its own checkout and home, and Anthropic's hosts on the
   allowlist instead of the engine. The Claude app on the desktop works in it over ssh with no port opened. It shares the

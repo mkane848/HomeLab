@@ -1,29 +1,53 @@
 # Everyday coding agents in containers: plan
 
-Written 2026-12-28. **LFCbot's agent container runs on the server, and Claude Code's is built.** The owner wants coding
-agents to develop in containers, so that they stop working on the desktop. [container-runs.md](container-runs.md) is the
-sibling design for *test-harness* runs; this page covers day-to-day work and reuses its parts. Today `/devcontainer` and
-`/sandbox` (`opencode/commands/`) run single commands in a container on the desktop, while the agent itself runs there too.
+Written 2026-12-28, widened 2026-12-29. The owner's goals:
+
+1. all three computers can host containers;
+2. OpenCode sessions started on the desktop can work in one;
+3. Claude coding sessions run in one instead of directly on the desktop.
+
+**Today:** one project (LFCbot) has an OpenCode and a Claude Code workspace on the server, one running at a time.
+[container-runs.md](container-runs.md) is the sibling design for *test-harness* runs. `/devcontainer` and `/sandbox`
+(`opencode/commands/`) run single commands in a container on the desktop, while the agent itself runs on Windows.
 
 ## In short
 
-- **Host: the server.** Picked by a test on 2026-12-28: real tool work in a 2-CPU, low-priority container slowed
-  `qwen3.6` by 2 to 4%.
-- **One long-lived container per project, one running at a time.** The checkout and the agent's sessions are in Docker
-  volumes, so stopping the container loses neither.
-- **One secret inside: the engine key.** No GitHub login, ssh key or `.env` in the first trial.
-- **The desktop or phone is only a terminal,** over ssh. No new port is opened.
-- **First trial:** one small LFCbot change, started by hand.
+- **Any machine can host; the session picks one.** Server first, node3 when nobody is gaming, the desktop last.
+- **The model is a separate choice.** A workspace on any machine can use the engine on the server or on node3.
+- **One long-lived container per project.** The checkout and the agent's sessions are in Docker volumes, so stopping the
+  container loses neither. Changing machine means pushing the branch and starting there.
+- **The push key comes early.** Without it, work leaves by hand, and neither private repos nor a change of machine work.
+- **Most Claude sessions can move.** Three kinds stay on Windows for now: Windows-only work, running this fleet, and video.
 
 ## Which machine
 
-| | Server | node3 |
-|---|---|---|
-| CPU | Ryzen 7 3700X, 8 cores: the weakest in the fleet | Ryzen 9 5950X, 16 cores: the most in the fleet |
-| Cost of tool work to `qwen3.6` | 2 to 4% in a 2-CPU, low-priority container (below) | None: the tools run on another CPU |
-| Availability | Always on | A gaming PC that also renders clips |
-| Docker | Running already | Not recorded as installed |
-| Also there | The household chat and tracker | Nothing always-on but its llama-server |
+| | Server | node3 | Desktop |
+|---|---|---|---|
+| CPU | Ryzen 7 3700X, 8 cores | Ryzen 9 5950X, 16 cores | Ryzen 7 5800X3D, 8 cores |
+| Docker | Engine, running | **Not recorded.** Docker Desktop was chosen on 2026-11-24 ([container-runs.md](container-runs.md) → "Decided") | Docker Desktop 29.10.1 (2026-12-11) |
+| Up when | Always | After someone signs in to Windows | After someone signs in to Windows |
+| Gives way to | `qwen3.6`: 2 CPUs a workspace, low priority (tested below) | Games and video renders: the workspace stops | The owner's own use |
+| Memory to spare | About 16 GB beside `qwen3.6` (2026-11-06) | Tight when its own `qwen3.6` seat is loaded: that seat keeps about 15.6 GB of experts in system RAM (arithmetic, 32 layers of 0.488 GB) | WSL is capped at 12 GB, and the desktop has a crash history |
+| Order | 1 | 2 | 3: only what needs this machine, or when the others are busy |
+
+Docker Desktop has no supported way to start before a Windows sign-in
+([docker/roadmap#515](https://github.com/docker/roadmap/issues/515), open), so after a reboot only the server comes back
+by itself.
+
+## Choosing the machine and the model
+
+**Machine.** `agent.sh --on node3 up lfcbot <repo>`. The Docker command line can work on another machine's engine over ssh
+([Docker, "Protect the Docker daemon socket"](https://docs.docker.com/engine/security/protect-access/)), so one script on
+the desktop or the server runs all three, and no port is opened. Tried 2026-12-29 between two Linux containers: commands, a
+terminal and a 3 MB binary stream came through intact, but a bind mount arrived as an empty folder, because the file is on
+the wrong machine. So the settings now mounted into the containers move into the images first (step 1).
+
+**Model.** Both engines take the same fleet key ([engine-api-keys.md](engine-api-keys.md)). The workspace's OpenCode config
+lists both, and its proxy allows port 8090 and `/v1/` on both. `qwen3.6` on the server stays the default. node3's seat
+answers other machines only after its firewall rule and `-Lan` ([node3/README.md](../node3/README.md)).
+
+**Free or busy.** `agent.sh status` shows the three machines, what runs on each, and a game on node3. The owner picks at
+first. Picking the first free machine automatically comes later (step 6).
 
 ### The server test (2026-12-28)
 
@@ -91,12 +115,20 @@ entrypoint refuses to start with an IPv6 address.
   separate key for agents could be revoked alone; `rotate-llamacpp-keys.ps1` expects exactly two keys, so it would need a
   change first.
 - **Never:** `~/.ssh`, `~/.config`, a `.env` file, `~/models`, the household's volumes, a home folder, or the Docker
-  socket, which would give the agent the whole server.
+  socket, which would give the agent the whole machine.
 
-**How work comes out.** In the trial, the agent commits to a branch, `git bundle` writes it to a file, and the owner
-fetches that file into a normal clone and pushes it. Once that gets tiresome, use one GitHub credential per repo, limited
-to that repo and made by the owner. `main` needs its ruleset first ([owner-setup.md](owner-setup.md)), so that the agent
-can push branches but not `main`.
+**How work comes out.** Today by hand: `git bundle`, or the diff. A key for one repo replaces that, made by the owner and
+kept in that workspace's home volume. There are two kinds:
+
+| | Can do | Risk |
+|---|---|---|
+| **Deploy key with write access** (first choice) | Push branches to one repo ([GitHub, "Managing deploy keys"](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys)). The owner, or a session outside the container, opens the PR | It has no expiry date, so remove it by hand |
+| **Fine-grained token** | Push, and open PRs. Limited to chosen repos and permissions, with an expiry date ([GitHub, "Personal access tokens"](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)) | It may also be able to merge a PR whose checks passed, since `main` asks for 0 approvals. Check before making one |
+
+Either way, `main` must refuse direct pushes first. Read on 2026-12-29: HomeLab's `main` requires a PR and both checks;
+LFCbot's only blocks deletion and force pushes, so it needs "Require a pull request" too. **Private repos on GitHub Free
+can't have a ruleset** ([GitHub, "About rulesets"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)),
+so there the key could push to `main`. Such a repo gets a read-only key, and its work leaves by hand.
 
 ## Start, watch, resume
 
@@ -142,6 +174,9 @@ The app installs Claude Code in the home volume (about 1 GB) and signs it in, so
 needs the app from Anthropic's site, not the Microsoft Store, and OpenSSH 9.4 or later. The workspace lets in the keys in
 the server user's `authorized_keys`, read when it is created: `remove`, then `up`, picks up a new one.
 
+The desktop's plugins don't come along: the app named two whose hooks run only once they are installed in the workspace.
+Add one only where a project needs it.
+
 **In a terminal, or on the phone.** `agent.sh claude attach <project>` opens Claude Code in a tmux session that outlives the
 terminal. It needs the owner's own claude.ai sign-in, once; the home volume keeps it. After that,
 [Remote Control](https://code.claude.com/docs/en/remote-control) (`/remote-control`) shows the session in the phone app. A
@@ -155,8 +190,24 @@ network outage of about 10 minutes ends it.
   sign-in ([Claude Code, "Development containers"](https://code.claude.com/docs/en/devcontainer)). Use it for the owner's
   own repos only.
 - **The app brings its connectors.** They go through the desktop, not the proxy, so the allowlist doesn't cover them.
-- **One agent at a time, OpenCode included.** `up` refuses while the other runs, because two at once were not measured. Stop
-  one, then start the other. Each has its own checkout, so work moves between them as a branch.
+- **One agent at a time, OpenCode included,** until step 6. `up` refuses while the other runs, because two at once were not
+  measured. Stop one, then start the other. Each has its own checkout, so work moves between them as a branch.
+
+## Which Claude sessions can move
+
+From a look at the desktop's Claude sessions of the last ten days (2026-12-29):
+
+| Kind of session | Moves? | What it needs |
+|---|---|---|
+| Public Node repos | **Now**, on the server | The app connected (above) |
+| Work that ends in a push or a PR | Step 4 | The repo's key |
+| Private repos | Step 4 | A key to clone with, and a one-time copy of data files that aren't in git |
+| Python projects | Step 5 | PyPI on the proxy's allowlist. Python 3.11 and the build tools are in the image |
+| Sessions that call a local model | Step 5 | The engine on the Claude proxy's allowlist, and the fleet key. Today they reach it over ssh to the server |
+| Sessions started from the phone | Step 5 | Remote Control's server mode in the workspace, and the owner's sign-in there, once. Today the desktop answers them |
+| Video clips | Not yet | The footage is on the desktop's drives and the text reader uses node3's GPU. Needs a design of its own |
+| Running the fleet (ssh to the machines, installs) | No | A container that holds those keys controls every machine, so it protects nothing |
+| Windows builds, games, emulators, fixes to the PC | No | Windows itself |
 
 ## Sharing the server
 
@@ -166,13 +217,11 @@ network outage of about 10 minutes ends it.
 - **After a reboot:** `restart: unless-stopped`, as the other containers. The server itself may need its power button after a
   power cut ([post-outage.md](post-outage.md)).
 
-**If the server stops being enough,** node3 is the second choice. It would add Docker Desktop, a memory cap for WSL, and a
-watcher that stops the agent when a game starts (`Get-RunningGame` in `run-window.ps1` already detects one).
-
 ## The first trial
 
-One small change to LFCbot that is not one of the pilot's tasks. Start it when nobody else is using the coding seat. It
-passes when:
+**Done 2026-12-28:** `qwen3.6` added "every weekday at 9am" to LFCbot's `/admin schedule` in 2.7 minutes, and closed two
+review gaps in 1.4 more, with no help. It merged as LFCbot #186. Reconnecting from the phone (3) and a stop mid-task (4)
+were not part of it. The test was:
 
 1. `npm ci` and the test suite pass in the container before the agent starts, with the proxy as the only way out;
 2. the agent delivers a branch the owner would merge, with no agent process on the desktop;
@@ -180,17 +229,35 @@ passes when:
 4. `docker stop` mid-task, then `docker start`, brings back the session and the uncommitted files;
 5. from inside, a `git push`, the household's ports and another LAN address all fail.
 
+## Keeping a checkout current
+
+A workspace clones once and never fetches again. On the evening of 2026-12-29 Claude, asked for LFCbot's
+version, answered 1.8.3 from its checkout; 1.9.0 had been tagged that morning. Step 1 fixes this without touching work in progress:
+
+- **Look every time.** `up`, `attach` and the start of each Claude session run `git fetch`, which updates what the checkout
+  knows of GitHub and no branch or file. The agent and `agent.sh status` are then told "3 commits behind main".
+- **Move only an untouched checkout.** With nothing uncommitted and no commits of its own, `up` fast-forwards it to main
+  before an agent starts. Otherwise the agent only reports it, and merging main is part of the work.
+- **A failed fetch stops nothing.** It gets a short time limit, and the message says the checkout may be out of date.
+
 ## Steps
 
-Each PR stays under about 400 changed lines. Each install, deploy or restart waits for the owner's yes.
+Each PR stays under about 400 changed lines and is useful without the next. Each merge, install or restart waits for the
+owner's yes.
 
-| # | Step | Who |
-|---|---|---|
-| 0 | **Done 2026-12-28:** the server test, which built `dev-base:1` on the server | agent |
-| 1 | **Done 2026-12-28:** `server/docker/agent/`, `server/scripts/agent.sh` and their tests | agent |
-| 2 | **Installed 2026-12-28.** Next, the first trial | agent, with the owner's yes |
-| 3 | Branch pushes: one credential per repo | owner |
-| 4 | **Built 2026-12-28, not installed:** Claude Code's workspace. Next, the install, the ssh entry and the sign-in | agent, with the owner's yes; the owner for the last two |
+| # | Step | What it gives | Who |
+|---|---|---|---|
+| 0 | **Done 2026-12-28:** the server test, both workspaces on the server, the first trial | LFCbot in a container | |
+| 1 | **Any host.** Settings move into the images; `agent.sh --on <machine>`; limits per machine; `status` for all three; checkouts that say when they are behind main | Goal 1 for the server and the desktop | agent |
+| 2 | **One command on the desktop:** an `agent` PowerShell command that opens a project's OpenCode in its container, and prints the ssh entry for the Claude app | Goal 2 | agent |
+| 3 | **node3 joins.** Docker Desktop there; then a watcher that stops its workspaces when a game or a render starts (`Get-RunningGame` in `run-window.ps1` detects games) | Goal 1 for node3 | owner installs Docker; agent |
+| 4 | **Pushes and private repos:** the key's place in the workspace, and the proxy's hosts for it | Real work comes out; changing machine works | agent; the owner makes each key and LFCbot's rule |
+| 5 | **More Claude sessions:** Python, the local model, and Remote Control started by the workspace | Goal 3 | agent; the owner signs in once |
+| 6 | **Several at once.** Measure two workspaces beside `qwen3.6`, then lift the limit of one and pick a free machine automatically | Flexible use of the fleet | agent |
+| 7 | **Video:** a design, once 1 to 5 are in use | | agent and owner |
+
+Step 3's install can happen at any time. For step 6, the 4-CPU row above (9 to 15%) is the nearest measurement to two
+workspaces of 2 CPUs each; it is one container, so it is a hint and not the answer.
 
 ## Not checked yet
 
@@ -208,10 +275,10 @@ which the check took for an address. The second install, the same day, passed:
 terminal. `agent.sh attach` now ends its own when the terminal goes away; the agent's work is in the server process and goes
 on. A connection that dies without closing is noticed only when sshd gives up on it. Still open:
 
-- **Claude Code's workspace on the server, and with the real app.** In a cloud session, on real Docker and with an ssh client in
-  the desktop's place: key login, SFTP, `npm ci` and LFCbot's tests over ssh, the allowlist, refused pushes, the sign-in page
-  in the terminal, a session that outlives its terminal, and the same host key, checkout and home after `remove` and `up`.
-  The ssh server there was Ubuntu's 8.9; the image installs Debian 12's 9.2. Whether the app's install needs a host that the
-  proxy refuses is not known.
+- **More of the Claude app.** On the server (2026-12-28) the workspace passed its isolation checks and LFCbot's 1,068 tests
+  ran in 82 s. On 2026-12-29 the owner's app connected and answered a question about `/work`, so its install and
+  sign-in work through the proxy. Not shown yet: an edit, the tests, or a session that outlives the app.
 - What an OpenCode server uses by itself, beside the tools. The test's container ran the tools only.
 - Two agents at once, and an agent beside the household chat.
+- **On Docker Desktop, nothing of this plan yet:** the isolated network, Docker over ssh to a Windows machine, ssh into a
+  container through one, and closing a dropped terminal. Step 1 tries them on the desktop before node3.
