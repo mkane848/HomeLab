@@ -247,7 +247,10 @@ class Entrypoint(unittest.TestCase):
         self.start()
         self.assertEqual(read(self.d, "state", "checkout.md"), "This checkout has everything on origin/main.\n")
         new = self.push(2)
-        self.assertEqual(self.start().returncode, 0)
+        r = self.start()
+        # The log says how the checkout is after the move, and nothing about before it.
+        self.assertEqual((r.returncode, r.stdout.splitlines()),
+                         (0, ["This checkout has everything on origin/main.", "serve serve --hostname 127.0.0.1 --port 4096"]))
         self.assertEqual((self.git("rev-parse", "HEAD"), self.git("branch", "--show-current")), (new, "agent/start"))
         self.assertEqual(read(self.d, "state", "checkout.md"), "This checkout has everything on origin/main.\n")
 
