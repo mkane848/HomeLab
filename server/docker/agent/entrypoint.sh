@@ -15,6 +15,11 @@ if [ ! -e .git/agent-ready ]; then   # written last, so an interrupted first sta
   git checkout -q -f --no-track -B agent/start origin/HEAD   # never work on the default branch
   touch .git/agent-ready
 fi
+agent-behind || true   # fetches, and leaves the note OpenCode reads
+# A checkout nobody has worked in moves to the newest main before an agent starts. Any other is left as it is.
+if [ "$(git branch --show-current)" = agent/start ] && [ -z "$(git status --porcelain)" ] && git merge-base --is-ancestor HEAD origin/HEAD; then
+  git merge -q --ff-only origin/HEAD && agent-behind >/dev/null || true
+fi
 # Work leaves by hand until the owner makes a per-repo key (docs/agent-containers.md, "How work comes out").
 git remote set-url --push origin https://push-disabled.invalid/
 [ $# -eq 0 ] || exec "$@"   # the Claude Code workspace (claude.dockerfile)

@@ -70,6 +70,9 @@ detach() {
   "$D" exec "$kind-$1" bash -c 'p="$(grep -lzx "AGENT_ATTACH=$1" /proc/[0-9]*/environ | cut -d/ -f3)"
     [ -z "$p" ] || { kill $p; sleep 2; kill -9 $p; }' bash "$2" </dev/null >/dev/null 2>&1 || true
 }
+# Whether a workspace's checkout is behind main (agent-behind.sh). One made before that script says nothing:
+# Docker's own error for that comes on the same stream.
+behind() { timeout 30 "$D" exec "$1" agent-behind </dev/null 2>/dev/null | grep -E '^(This checkout|GitHub) ' || true; }
 name() { [[ "${1:-}" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || die "a project name is lower-case letters, digits and dashes"; }
 
 case "${1:-}" in
@@ -108,7 +111,7 @@ case "${1:-}" in
     for _ in $(seq 60); do
       s="$("$D" inspect -f '{{.RestartCount}} {{.State.Health.Status}}' "$kind-$2")"
       case "$s" in
-        "0 healthy") echo "$kind-$2 is ready"; exit 0 ;;
+        "0 healthy") echo "$kind-$2 is ready"; behind "$kind-$2"; exit 0 ;;
         "0 "*) sleep 2 ;;
         *) "$D" logs --tail 5 "$kind-$2" >&2; "$D" stop "$kind-$2" "$kind-$2-proxy" >/dev/null; die "$kind-$2 failed to start; stopped" ;;
       esac
@@ -116,6 +119,7 @@ case "${1:-}" in
     die "$kind-$2 is still starting after 2 minutes (a large clone?): see docker logs $kind-$2" ;;
   attach)
     name "${2:-}"; id="$(openssl rand -hex 8)"
+    [ $kind = claude ] || behind "$kind-$2" >/dev/null   # refreshes the note OpenCode reads; Claude has its own hook
     trap 'detach "$2" "$id"' EXIT; trap 'exit 129' HUP; trap 'exit 143' TERM
     client=(opencode --server http://127.0.0.1:4096)
     [ $kind = agent ] || client=(tmux new-session -A -s claude -c /work claude)
@@ -128,7 +132,10 @@ case "${1:-}" in
       if out="$(timeout 20 "$D" ps -a --filter label=homelab.agent --format '{{.Names}}: {{.Status}}' </dev/null 2>&1)"; then
         out="$(grep -E '^(agent|claude)-' <<<"$out")" || out="no workspaces"   # not ssh's own messages
       else out="no answer from its Docker: $(tail -n 1 <<<"${out:-timed out}")"; fi
-      echo "$m"; sed 's/^/  /' <<<"$out"
+      echo "$m"
+      while IFS= read -r line; do
+        echo "  $line"; [[ "$line" != *": Up "* ]] || behind "${line%%:*}" | sed 's/^/    /'
+      done <<<"$out"
     done ;;
   *) usage ;;
 esac

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **server: a workspace says when its checkout is behind main (2026-12-29; not deployed).** `agent-behind` fetches when a
+  workspace starts, on `agent.sh attach` and `status`, and at the start of each Claude session, and tells the agent. A
+  checkout nobody has worked in moves to main; any other stays. An existing workspace gets it with `build`, `remove`, `up`.
 - **server: agent workspaces on any machine (2026-12-29; not deployed).** `agent.sh --on server|desktop|node3` works through
   Docker over ssh, `status` shows all three, and OpenCode can use the engine on the server or on node3. On Docker
   Desktop, `up` needs WSL 3.0.3 or later (CVE-2026-112917). The settings are now in the images, so **after updating the
