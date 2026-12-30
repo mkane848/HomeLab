@@ -1,0 +1,5 @@
+# /etc/gitconfig in the workspace: signs in to github.com with the workspace's own key, if it has one.
+[credential "https://github.com"]
+	helper = /usr/local/bin/agent-key
+[core]
+	hooksPath = /etc/agent/hooks

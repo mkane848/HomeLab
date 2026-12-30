@@ -9,6 +9,9 @@ COPY --chmod=0644 opencode.jsonc /etc/agent/opencode.jsonc
 COPY --chmod=0755 --from=read-budget . /etc/agent/read-budget
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/agent-entrypoint
 COPY --chmod=0755 agent-behind.sh /usr/local/bin/agent-behind
+COPY --chmod=0755 agent-key.sh /usr/local/bin/agent-key
+COPY --chmod=0755 pre-push /etc/agent/hooks/pre-push
+COPY --chmod=0644 gitconfig /etc/gitconfig
 USER attempt
 # OpenCode starts without a config it can't read, on models it can't reach.
 RUN head -c1 /etc/agent/opencode.jsonc /etc/agent/read-budget/index.js >/dev/null

@@ -16,3 +16,13 @@ A fork's PR runs with a read-only token and no secrets: the workflow uses `pull_
 | Settings → Actions → General | Fork PR workflows: require approval for all outside collaborators. Workflow permissions: read contents only; leave "create and approve pull requests" off |
 
 **Check it worked:** a new PR lists both checks as required and offers **Enable auto-merge** while they run; a direct `git push origin main` is rejected.
+
+## A key for an agent's workspace
+
+Lets the agent in one container push branches to one repo ([agent-containers.md](agent-containers.md) → "How work comes out"). One repo at a time, the rule first.
+
+1. **Protect `main`.** Settings → Rules → Rulesets: edit the ruleset on the default branch, or make one. It needs **Restrict deletions**, **Block force pushes**, **Require a pull request before merging** with **0** approvals, and **Require status checks to pass**, with an empty bypass list. A private repo on GitHub Free can't have one: skip this and make the key read-only.
+2. **Make the key.** Your photo → Settings → Developer settings → Personal access tokens → Fine-grained tokens → **Generate new token**. Expiration: 90 days. Repository access: **Only select repositories**, and pick this one. Permissions: **Contents**, **Read and write** (private repo: **Read-only**). Add nothing else: with **Workflows**, a pushed branch could run a workflow with more rights than the key.
+3. **Hand it over.** In PowerShell on the desktop, run `agent key <project>` (`agent claude key <project>` for the Claude workspace) and paste the key there. It goes nowhere else: not in a chat, a file or an environment variable. A key that could change `main` directly is refused.
+
+GitHub shows a key once, so paste it into both workspaces before closing the page, or make one for each. **To take it back:** delete the token on the same GitHub page. When it runs out, make a new one and repeat step 3.

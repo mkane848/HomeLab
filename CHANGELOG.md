@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **server: `agent key <project>` gives a workspace a GitHub key for its repo (2026-12-30; not deployed, not tried against GitHub).** The owner
+  makes the token and pastes it in the terminal; it goes into that workspace's volume and nowhere else. A key that can push is
+  taken only when `main` needs a PR and the owner can't skip that. A private repo asks for its read-only key before the first
+  clone. In the workspace, `pre-push` stops slips: `main`, tags, deletions. An existing workspace needs `build`, `remove`, `up` first.
 - **desktop: `agent` opens a project's OpenCode in its container (2026-12-29; not tried on the desktop).** Run in the project's
   folder, or with its name. It finds the workspace on the server, the desktop or node3, or makes one on the server.
   `agent claude ssh <project>` prints the entry for the Claude app. It comes with `opencode-profiles.ps1`, so a `$PROFILE`

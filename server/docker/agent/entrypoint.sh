@@ -20,7 +20,6 @@ agent-behind || true   # fetches, and leaves the note OpenCode reads
 if [ "$(git branch --show-current)" = agent/start ] && [ -z "$(git status --porcelain)" ] && git merge-base --is-ancestor HEAD origin/HEAD; then
   git merge -q --ff-only origin/HEAD && agent-behind >/dev/null || true
 fi
-# Work leaves by hand until the owner makes a per-repo key (docs/agent-containers.md, "How work comes out").
-git remote set-url --push origin https://push-disabled.invalid/
+agent-key remote   # a push goes nowhere until the owner adds a key that may push
 [ $# -eq 0 ] || exec "$@"   # the Claude Code workspace (claude.dockerfile)
 exec opencode serve --hostname 127.0.0.1 --port 4096

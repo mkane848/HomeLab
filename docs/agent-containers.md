@@ -117,7 +117,7 @@ entrypoint refuses to start with an IPv6 address.
 
 **What goes in, and how:**
 
-- **The checkout:** `git clone` over https into the volume. The task repos are public, so this needs no credential.
+- **The checkout:** `git clone` over https into the volume. A public repo needs no key for it.
 - **The model:** port 8090 on the server and node3, through the proxy. The household's Grocy (9283) and chat (3000) are on the
   same machine, so the allowlist names the port as well as the host.
 - **The engine key:** `LLAMACPP_API_KEY`, read when the container is created from the fleet key's file on that computer
@@ -127,18 +127,31 @@ entrypoint refuses to start with an IPv6 address.
 - **Never:** `~/.ssh`, `~/.config`, a `.env` file, `~/models`, the household's volumes, a home folder, or the Docker
   socket, which would give the agent the whole machine.
 
-**How work comes out.** Today by hand: `git bundle`, or the diff. A key for one repo replaces that, made by the owner and
-kept in that workspace's home volume. There are two kinds:
+**How work comes out.** With a key for that one repo, which the owner makes and `agent key <project>` puts in the workspace. The
+agent pushes a branch, and the owner, or a session outside the container, opens the PR. Without a key: `git bundle`, or the diff.
+The clicks are in [owner-setup.md](owner-setup.md) → "A key for an agent's workspace".
 
-| | Can do | Risk |
-|---|---|---|
-| **Deploy key with write access** (first choice) | Push branches to one repo ([GitHub, "Managing deploy keys"](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys)). The owner, or a session outside the container, opens the PR | It has no expiry date, so remove it by hand |
-| **Fine-grained token** | Push, and open PRs. Limited to chosen repos and permissions, with an expiry date ([GitHub, "Personal access tokens"](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)) | It may also be able to merge a PR whose checks passed, since `main` asks for 0 approvals. Check before making one |
+- **The key is a fine-grained token** with one permission, Contents, on one repo, and an end date ([GitHub, "Personal access
+  tokens"](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens)).
+  This page used to prefer a deploy key. That has no end date
+  ([GitHub, "Managing deploy keys"](https://docs.github.com/en/authentication/connecting-to-github-with-ssh/managing-deploy-keys))
+  and no permissions to leave out, while changing a workflow file takes a token's separate Workflows permission. A
+  workflow on a pushed branch can ask for more rights than the key has. The token also works over https, so the proxy's list stays as it is.
+- **Where it is.** `agent key` asks for it in the terminal and hands it to the workspace's own volume (`/state`, or the Claude
+  workspace's home). It is on no command line, in no container setting and in no file on the machine. The agent can read it. The proxy
+  has no `api.github.com`, so from inside it can't open or merge a PR.
+- **`main` must be protected first.** `agent key` tries what the key can do, without pushing. It refuses one that can push
+  unless GitHub shows rules on `main` against deletion, force pushes and changes without a PR, which the owner can't skip either.
+- **Private repos on GitHub Free can't have those rules** ([GitHub, "About rulesets"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)).
+  Their key is read-only: `agent` asks for it before the first clone, and work leaves by hand. A repo that someone else owns, where the
+  owner of this one is a collaborator, can't have such a token at all.
+- **A slip is stopped before it leaves:** a push to `main`, of a tag, of `agent/start`, or a deletion (`pre-push`).
 
-Either way, `main` must refuse direct pushes first. Read on 2026-12-29: HomeLab's `main` requires a PR and both checks;
-LFCbot's only blocks deletion and force pushes, so it needs "Require a pull request" too. **Private repos on GitHub Free
-can't have a ruleset** ([GitHub, "About rulesets"](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/about-rulesets)),
-so there the key could push to `main`. Such a repo gets a read-only key, and its work leaves by hand.
+**What this does not stop.** A key that can push can also change or delete other branches. GitHub accepts a push to `main` that
+completes an open PR which is up to date and whose checks passed
+([GitHub, "Troubleshooting required status checks"](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/collaborating-on-repositories-with-code-quality-features/troubleshooting-required-status-checks)),
+so an agent that sets out to could finish such a PR before the owner does. And a `v*` tag on LFCbot publishes a release. The `pre-push`
+check catches these when they are slips, and an agent can get past it.
 
 ## Start, watch, resume
 
@@ -157,8 +170,8 @@ agent status                # what runs where; agent stop lfcbot, agent --help
   server, with nothing asked. `--on` picks another machine: picking a free one automatically is step 6.
 - **The project's name** is its GitHub repo's, in lower-case letters and digits (`LFC-bot` is `lfcbot`). A workspace made for
   another repo is never opened by mistake: that stops with a message.
-- **What stays behind.** The first time, `agent` counts the commits and changed files that only the folder has. A private repo is
-  refused before anything is made, until step 4.
+- **What stays behind.** The first time, `agent` counts the commits and changed files that only the folder has. For a private
+  repo it asks for the key first.
 - **Desktop:** the PowerShell function is in `desktop/scripts/agent.ps1`, and the line `install-opencode-profiles.ps1` puts in
   `$PROFILE` brings it. It hands everything to `agent.sh` in Git Bash. A workspace on the server
   shouldn't need Docker Desktop to be open (not tried).
@@ -281,7 +294,7 @@ owner's yes.
 | 1 | **Any host.** Settings in the images; `agent.sh --on <machine>`; limits per machine; `status` for all three. **Built 2026-12-29 and tried on the desktop.** Checkouts that say when they are behind main: built the same day, not tried on the machines | Goal 1 for the server and the desktop | agent |
 | 2 | **One command on the desktop:** an `agent` PowerShell command that opens a project's OpenCode in its container, and prints the ssh entry for the Claude app. **Built 2026-12-29, not tried on the desktop** | Goal 2 | agent |
 | 3 | **node3 joins.** Virtualization on in its firmware, at the machine, then Docker Desktop with WSL 3.0.3 or later; then a watcher that stops its workspaces when a game or a render starts (`Get-RunningGame` in `run-window.ps1` detects games) | Goal 1 for node3 | owner: firmware and Docker; agent |
-| 4 | **Pushes and private repos:** the key's place in the workspace, and the proxy's hosts for it | Real work comes out; changing machine works | agent; the owner makes each key and LFCbot's rule |
+| 4 | **Pushes and private repos:** `agent key <project>`. **Built 2026-12-30, not tried against GitHub** | Real work comes out; changing machine works | agent; the owner makes each key and LFCbot's rule |
 | 5 | **More Claude sessions:** Python, the local model, and Remote Control started by the workspace | Goal 3 | agent; the owner signs in once |
 | 6 | **Several at once.** Measure two workspaces beside `qwen3.6`, then lift the limit of one and pick a free machine automatically | Flexible use of the fleet | agent |
 | 7 | **Video:** a design, once 1 to 5 are in use | | agent and owner |
@@ -321,6 +334,9 @@ still working after 16 minutes. A connection that dies without closing is notice
 - **More of the Claude app.** On the server (2026-12-28) the workspace passed its isolation checks and LFCbot's 1,068 tests
   ran in 82 s. On 2026-12-29 the owner's app connected and answered a question about `/work`, so its install and
   sign-in work through the proxy. Not shown yet: an edit, the tests, or a session that outlives the app.
+- **A key, against GitHub.** Tried 2026-12-30 on real Docker with a stand-in for github.com, and a stand-in for the proxy with the same
+  list: a read-only, a wrong and a pushing key, a pushed branch, a refused `main`, and a private repo's first clone. GitHub's own
+  answers to a token (what `agent key` reads) and its refusal of a workflow file are from its docs. An expired key shows as "GitHub didn't answer".
 - What an OpenCode server uses by itself, beside the tools. The test's container ran the tools only.
 - Two agents at once, and an agent beside the household chat.
 - **`agent.sh --on`, on the real machines.** Tried 2026-12-29 with a container without Docker standing in for the desktop, on
