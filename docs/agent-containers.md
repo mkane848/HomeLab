@@ -143,15 +143,26 @@ so there the key could push to `main`. Such a repo gets a read-only key, and its
 ## Start, watch, resume
 
 The container's main process is `opencode serve`, listening only inside the container, with a random `OPENCODE_PASSWORD`
-in the container's environment that the client reads too. The same command starts, watches and resumes a session
-(`agent.sh` also has `build`, `up`, `stop`, `remove` and `status`; none of them deletes a volume):
+in the container's environment that the client reads too. One command starts, watches and resumes a session:
 
-```bash
-ssh -t server HomeLab/server/scripts/agent.sh attach lfcbot
+```powershell
+agent                       # on the desktop, in a project's folder
+agent lfcbot                # from any folder
+agent lfcbot --on desktop   # on a machine you pick
+agent status                # what runs where; agent stop lfcbot, agent --help
 ```
 
-- **Desktop:** in WezTerm, with the ssh access that exists today.
-- **Phone:** the same command from Terminus, on the home network
+- **Where it opens.** `agent` asks all three machines for the project's workspace. It opens the running one, or else the first
+  of server, desktop and node3 that has one, and says if there is another copy. A project with none gets one on the
+  server, with nothing asked. `--on` picks another machine: picking a free one automatically is step 6.
+- **The project's name** is its GitHub repo's, in lower-case letters and digits (`LFC-bot` is `lfcbot`). A workspace made for
+  another repo is never opened by mistake: that stops with a message.
+- **What stays behind.** The first time, `agent` counts the commits and changed files that only the folder has. A private repo is
+  refused before anything is made, until step 4.
+- **Desktop:** the PowerShell function is in `desktop/scripts/agent.ps1`, and the line `install-opencode-profiles.ps1` puts in
+  `$PROFILE` brings it. It hands everything to `agent.sh` in Git Bash. A workspace on the server
+  shouldn't need Docker Desktop to be open (not tried).
+- **Phone:** `ssh -t server HomeLab/server/scripts/agent.sh lfcbot` from Terminus, on the home network
   ([network-topology.md](network-topology.md) → "SSH access").
 - **Not used:** `opencode pair --remote`, which would route access through an outside relay.
 
@@ -168,7 +179,8 @@ way into a container that publishes no port: an ssh server started for each conn
 ["Sessions in a container"](https://code.claude.com/docs/en/desktop-ssh-troubleshooting#sessions-in-a-container)). Claude,
 its commands and the tests then run on the server. Once per project, the owner:
 
-1. adds this to the desktop's `~/.ssh/config`, with the `IdentityFile` of the `server` entry if that names one:
+1. adds this to the desktop's `~/.ssh/config`, with the `IdentityFile` of the `server` entry if that names one
+   (`agent claude ssh lfcbot` prints it, for the machine the workspace is on):
 
    ```text
    Host claude-lfcbot
@@ -266,8 +278,8 @@ owner's yes.
 | # | Step | What it gives | Who |
 |---|---|---|---|
 | 0 | **Done 2026-12-28:** the server test, both workspaces on the server, the first trial | LFCbot in a container | |
-| 1 | **Any host.** Settings in the images; `agent.sh --on <machine>`; limits per machine; `status` for all three. **Built 2026-12-29 and tried on the desktop.** Checkouts that say when they are behind main, as its own PR: built too | Goal 1 for the server and the desktop | agent |
-| 2 | **One command on the desktop:** an `agent` PowerShell command that opens a project's OpenCode in its container, and prints the ssh entry for the Claude app | Goal 2 | agent |
+| 1 | **Any host.** Settings in the images; `agent.sh --on <machine>`; limits per machine; `status` for all three. **Built 2026-12-29 and tried on the desktop.** Checkouts that say when they are behind main: built the same day, not tried on the machines | Goal 1 for the server and the desktop | agent |
+| 2 | **One command on the desktop:** an `agent` PowerShell command that opens a project's OpenCode in its container, and prints the ssh entry for the Claude app. **Built 2026-12-29, not tried on the desktop** | Goal 2 | agent |
 | 3 | **node3 joins.** Virtualization on in its firmware, at the machine, then Docker Desktop with WSL 3.0.3 or later; then a watcher that stops its workspaces when a game or a render starts (`Get-RunningGame` in `run-window.ps1` detects games) | Goal 1 for node3 | owner: firmware and Docker; agent |
 | 4 | **Pushes and private repos:** the key's place in the workspace, and the proxy's hosts for it | Real work comes out; changing machine works | agent; the owner makes each key and LFCbot's rule |
 | 5 | **More Claude sessions:** Python, the local model, and Remote Control started by the workspace | Goal 3 | agent; the owner signs in once |
@@ -300,10 +312,12 @@ server:
 `exec`'d process with its terminal. `agent.sh` used to tidy up when it ended, but closing a window on Windows leaves it no
 chance to. Now each `attach` holds a second connection to a guard in the container, which ends that window's screen, and no
 other, when the connection ends. The agent's work is in the server process and goes on. Tried on Linux by killing the window's
-processes, and by killing only its ssh connections. A connection that dies without closing is noticed only when sshd gives up
-on it. Still open:
+processes, and by killing only its ssh connections. On the desktop (2026-12-29) closing a console window, a Claude app tab and
+a Windows Terminal window each ended its screen within about 2 seconds, a second window stayed usable, and an idle one was
+still working after 16 minutes. A connection that dies without closing is noticed only when sshd gives up on it. Still open:
 
-- **The guard on Windows.**
+- **`agent` on the desktop.** Tried with PowerShell 7.4 on Linux and real Docker: a bare `agent` in LFCbot's folder made the
+  workspace and opened OpenCode, and `agent lfcbot` opened it again after a stop.
 - **More of the Claude app.** On the server (2026-12-28) the workspace passed its isolation checks and LFCbot's 1,068 tests
   ran in 82 s. On 2026-12-29 the owner's app connected and answered a question about `/work`, so its install and
   sign-in work through the proxy. Not shown yet: an edit, the tests, or a session that outlives the app.
@@ -312,4 +326,4 @@ on it. Still open:
 - **`agent.sh --on`, on the real machines.** Tried 2026-12-29 with a container without Docker standing in for the desktop, on
   real Docker over ssh: both builds, `up`, `attach` and a closed terminal, `stop`, `status`, the Claude workspace's ssh
   login, and a stand-in engine on each of two addresses.
-- **On Docker Desktop:** the Claude workspace, node3's model, Windows Terminal, and Docker over ssh to a Windows machine.
+- **On Docker Desktop:** the Claude workspace, node3's model, and Docker over ssh to a Windows machine.

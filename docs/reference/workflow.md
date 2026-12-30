@@ -32,6 +32,7 @@ anything that is not a live profile name goes to the real opencode untouched.
 The launcher restores the shell's env when opencode exits, so a later bare
 `opencode` is really bare. (Until 2026-11-21 it also warmed and unloaded desktop
 Ollama models; the desktop runs none now.) `tests/test-opencode-profiles.ps1` guards the
-routing and the restore.
+routing and the restore. The same file brings `agent`, which opens a project's OpenCode in its container instead of on
+the desktop ([agent-containers.md](../agent-containers.md) → "Start, watch, resume"; guard `tests/test-agent-command.ps1`).
 
 Live profiles are `dev-workflow-server-llamacpp.sh` (the default since 2026-10-22: qwen3.6 on the server's llama-server, `opencode server-llamacpp`; Phase 2 of "Replacing Ollama", 2026-10-16; needs the llama.cpp stack up on the server) and `dev-node3.sh` (qwen3:8b on node3's llama-server); they set `OPENCODE_MODEL`/`OPENCODE_SMALL_MODEL` and the `LLAMACPP_*` endpoints. The Ollama-era profiles (`dev-workflow-server`, `dev-workflow-quality`, `dev-workflow-resident`, `dev-desktop-only` and six parked ones) were deleted on 2026-11-21 with Ollama. `dev-go-only` (hosted models only) is parked in `profiles/parked/` — see its README for the bring-back procedure (`git mv` + `test-profiles.ps1 -Profile <name>`; probe a model before seating: `.\tests\test-toolcalls.ps1 -Engine llamacpp -EngineHost http://SERVER_IP:8090 -Model <tag>`).

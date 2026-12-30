@@ -20,6 +20,9 @@
 # Only PowerShell sees this function: Git Bash and cmd still run the real
 # opencode.
 
+# `agent` (a project's OpenCode in its container) comes along, so the installed line needs no change.
+. (Join-Path $PSScriptRoot "agent.ps1")
+
 $global:OpencodeProfilesRepo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 
 function Resolve-OpencodeProfile {

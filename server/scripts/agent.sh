@@ -1,18 +1,21 @@
 #!/usr/bin/env bash
 # agent.sh - one project's coding agent in a container, on any of the three machines (docs/agent-containers.md).
 #
+#   agent.sh [<project> [<repo-url>]] open its OpenCode wherever its workspace is; makes one on the server if it has none.
+#                                     With no project: the GitHub repo of the folder it is run in
 #   agent.sh build                    build the images (dev-base:1 and attempt:1 too, if missing)
 #   agent.sh up <project> <repo-url>  create or start it; clones the public repo on the first start
 #   agent.sh attach <project>         open its OpenCode (from elsewhere: ssh -t server HomeLab/server/scripts/agent.sh attach <project>)
 #   agent.sh stop <project>           stop it; the checkout and the sessions stay in their volumes
 #   agent.sh remove <project>         remove its containers, not its volumes: after `build`, the next `up` has changed settings
 #   agent.sh status                   every agent container, on all three machines
-#   agent.sh claude <command> ...     the same commands for the Claude Code workspace; attach opens its terminal
-#   agent.sh --on <machine> ...       any of these on server, desktop or node3, through Docker over ssh. Without it: here
+#   agent.sh claude ...               the same for the Claude Code workspace; attach opens its terminal
+#   agent.sh claude ssh <project>     print the entry that lets the Claude app on the desktop open it
+#   agent.sh ... --on <machine>       any of these on server, desktop or node3, through Docker over ssh. Without it: here
 #
 # Nothing here deletes a volume. The engine key comes from llamacpp-auth.sh and the OpenCode password is random; both
 # reach the container through the environment, never a command line. Only one agent runs on a machine
-# at a time: two were not measured. On the desktop, run it in Git Bash.
+# at a time: two were not measured. On the desktop: `agent` in PowerShell (desktop/scripts/agent.ps1), or Git Bash.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../.." && pwd)"
 D="${DOCKER:-docker}"
@@ -23,10 +26,13 @@ die() { echo "agent.sh: $*" >&2; exit 1; }
 if [ "$(uname -s)" = Linux ] && [ -z "${WSL_DISTRO_NAME:-}" ]; then me=server; else me=desktop; fi
 me="${AGENT_HERE:-$me}"; on="$me"; machines=(server desktop node3)
 use() { if [ "$1" = "$me" ]; then unset DOCKER_HOST; else export DOCKER_HOST="ssh://$1"; fi; }
-if [ "${1:-}" = --on ]; then
-  on="${2:-}"; [[ "$on" =~ ^(server|desktop|node3)$ ]] || die "--on takes one of: ${machines[*]}"
+args=()
+while [ $# -gt 0 ]; do
+  if [ "$1" != --on ]; then args+=("$1"); shift; continue; fi
+  on="${2:-}"; [[ "$on" =~ ^(server|desktop|node3)$ ]] || die "--on takes one of: server desktop node3"
   machines=("$on"); shift 2
-fi
+done
+set -- "${args[@]}"
 use "$on"
 # The server's limits are the ones of the 2026-12-28 test, which cost qwen3.6 2 to 4%. The others are not measured.
 if [ "$on" = server ]; then AGENT_CPUS=2 AGENT_MEMORY=4g; else AGENT_CPUS=4 AGENT_MEMORY=6g; fi
@@ -55,7 +61,7 @@ compose() {
   [ $kind = agent ] || files+=(-f "$repo/server/docker/agent/docker-compose.claude.yml")
   "$D" compose "${files[@]}" "$@"
 }
-usage() { sed -n '4,12p' "$0" >&2; exit 2; }
+usage() { sed -n '4,15p' "$0" >&2; exit 2; }
 # Without isolated mode the agent reaches its host's own ports. Docker 29 prints a missing gateway as "invalid IP"
 # (Go's text for an empty address). Anything else is refused, an older Docker that ignored the mode included.
 isolated() {
@@ -75,9 +81,24 @@ guard() {
 # Whether a workspace's checkout is behind main (agent-behind.sh). One made before that script says nothing:
 # Docker's own error for that comes on the same stream.
 behind() { timeout 30 "$D" exec "$1" agent-behind </dev/null 2>/dev/null | grep -E '^(This checkout|GitHub) ' || true; }
+no_docker() { [[ "$out" = *"not recognized"* || "$out" = *"command not found"* ]]; }   # what ssh brings back from such a machine
+# Where a project's workspace is: a running one first, then the first in the machines' order. All are asked at once.
+find_it() {
+  local all m s line f='{{.State.Running}} {{range .Config.Env}}{{$v := split . "="}}{{if eq (index $v 0) "AGENT_REPO"}}{{index $v 1}}{{end}}{{end}}'
+  all="$(for m in "${machines[@]}"; do (
+    use "$m"; out="$(timeout 15 "$D" container inspect -f "$f" "$kind-$1" </dev/null 2>&1)" || [[ "$out" = *"o such container"* ]] || no_docker || out=silent
+    echo "$m $(tail -n 1 <<<"$out")") & done; wait)"   # the last line: ssh may put its own messages first
+  at="" its_repo="" copies="" silent=""
+  for s in true false silent; do for m in "${machines[@]}"; do
+    line="$(grep "^$m $s" <<<"$all")" || continue
+    if [ $s = silent ]; then silent+=" $m"; elif [ -n "$at" ]; then copies+=" $m"; else at="$m" its_repo="${line##* }"; fi
+  done; done
+}
+public_repo() { [[ "$1" =~ ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "the repo is https://github.com/<owner>/<name>"; }
 name() { [[ "${1:-}" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || die "a project name is lower-case letters, digits and dashes"; }
 
 case "${1:-}" in
+  -h|--help|help) usage ;;
   build)
     "$D" image inspect dev-base:1 >/dev/null 2>&1 || "$D" build -t dev-base:1 -f "$repo/dev/docker/dev.dockerfile" "$repo/dev/docker"
     "$D" image inspect attempt:1 >/dev/null 2>&1 || "$D" build -t attempt:1 -f "$repo/desktop/docker/attempt/attempt.dockerfile" "$repo/desktop/docker/attempt"
@@ -85,11 +106,13 @@ case "${1:-}" in
     "$D" compose "${files[@]}" build
     [ $kind = agent ] || compose build ;;   # on top of agent:1 and agent-proxy:1, just built
   up)
-    name "${2:-}"; [[ "${3:-}" =~ ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "the repo is https://github.com/<owner>/<name>"
+    name "${2:-}"; [ $# -lt 3 ] || public_repo "$3"
     [ "$on" = server ] || wsl_is_safe || die "WSL on $on is $wsl; an agent needs 3.0.3 or later: run 'wsl --update' there"
     other="$("$D" ps --filter label=homelab.agent --format '{{.Names}}' | grep -vx "$kind-$2" || true)"
-    [ -z "$other" ] || die "$other is running; stop it first (one agent at a time on a machine)"
+    [ -z "$other" ] || die "$other is running on $on; stop it first, or add --on <another machine> (one agent at a time on a machine)"
     if ! "$D" container inspect "$kind-$2" >/dev/null 2>&1; then
+      [ -n "${3:-}" ] || die "$2 has no workspace on $on yet, so it needs its repo's address"
+      "$D" image inspect "${kind/claude/claude-agent}:1" >/dev/null 2>&1 || die "$on has no image for it yet: run 'agent $([ $kind = agent ] || echo "claude ")build --on $on' first"
       if [ $kind = claude ]; then   # no engine and no key for one
         # Who may ssh into the workspace: from the server, whoever may ssh to it as this user; from the desktop, its own keys.
         if [ "$me" = server ]; then keys=(~/.ssh/authorized_keys); else keys=(~/.ssh/*.pub); fi
@@ -133,12 +156,46 @@ case "${1:-}" in
       use "$m"
       if out="$(timeout 20 "$D" ps -a --filter label=homelab.agent --format '{{.Names}}: {{.Status}}' </dev/null 2>&1)"; then
         out="$(grep -E '^(agent|claude)-' <<<"$out")" || out="no workspaces"   # not ssh's own messages
-      elif [[ "$out" = *"not recognized"* || "$out" = *"command not found"* ]]; then out="no Docker there"
+      elif no_docker; then out="no Docker there"
       else out="no answer from its Docker: $(tail -n 1 <<<"${out:-timed out}")"; fi
       echo "$m"
       while IFS= read -r line; do
         echo "  $line"; [[ "$line" != *": Up "* ]] || behind "${line%%:*}" | sed 's/^/    /'
       done <<<"$out"
     done ;;
-  *) usage ;;
+  ssh)   # for ~/.ssh/config on the desktop, where the Claude app reads it
+    [ $kind = claude ] || die "only a Claude workspace takes ssh: claude ssh <project>"
+    name "${2:-}"; find_it "$2"; at="${at:-${machines[0]}}"; via="ssh $at "; key="$(ssh -G "$at" 2>/dev/null | tr -d '\r' | sed -n 's/^identityfile //p')"
+    [ "$at" != desktop ] || via="" key=""
+    printf 'Host claude-%s\n  User attempt\n  ProxyCommand %sdocker exec -i claude-%s /usr/sbin/sshd -i\n  ConnectTimeout 120\n' "$2" "$via" "$2"
+    [ -z "$key" ] || [ "$(wc -l <<<"$key")" != 1 ] || echo "  IdentityFile $key" ;;   # several are ssh's defaults
+  *)
+    p="${1:-}"; url="${2:-}"; folder=""
+    if [ -z "$p" ]; then
+      url="$(git config --get remote.origin.url)" || die "name a project, or run this in its folder (--help lists the commands)"; folder=1
+    fi
+    # Either form of GitHub address, without a sign-in that may be in it.
+    url="$(sed -E 's#/+$##; s#\.git$##; s#^(ssh://)?([^@/]*@|https://([^@/]*@)?)github\.com[:/]#https://github.com/#' <<<"$url")"
+    if [ -z "$p" ]; then p="$(tr '[:upper:]' '[:lower:]' <<<"${url##*/}" | tr -cd 'a-z0-9')"; fi   # LFC-bot is lfcbot
+    name "$p"; find_it "$p"
+    if [ -z "$at" ]; then
+      at="${machines[0]}"
+      [[ "$silent " != *" $at "* ]] || die "no answer from Docker on $at. If it is off, add --on <another machine>"
+      [ -n "$url" ] || die "$p has no workspace yet${silent:+ (no answer from:$silent)}. Run this in its folder, or add its GitHub address"
+      public_repo "$url"
+      # Without this a private repo's container would fail on its first start.
+      GIT_TERMINAL_PROMPT=0 timeout 20 git -c credential.helper= ls-remote -q "$url" HEAD >/dev/null 2>&1 ||
+        die "GitHub doesn't show $url without a sign-in; only public repos work so far"
+      echo "Making a workspace for $url on $at${silent:+ (no answer from:$silent)}"
+      if [ -n "$folder" ]; then
+        n="$(git log --oneline --branches --not --remotes | wc -l)"; f="$(git status --porcelain | wc -l)"
+        [ $((n + f)) = 0 ] || echo "Only in this folder, so not in the workspace: $((n)) commits and $((f)) changed files"
+      fi
+    else
+      [ -z "$url" ] || [ "${url,,}" = "${its_repo,,}" ] || die "$kind-$p on $at is for $its_repo. Give this one another name: <name> $url"
+      echo "$kind-$p is on $at${copies:+, with another copy on:$copies}${silent:+ (no answer from:$silent)}"
+    fi
+    self=(bash "${BASH_SOURCE[0]}" --on "$at"); [ $kind = agent ] || self+=(claude)
+    "${self[@]}" up "$p" ${url:+"$url"}
+    exec "${self[@]}" attach "$p" ;;
 esac

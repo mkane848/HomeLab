@@ -24,7 +24,11 @@ echo "$*" >> "$STUB_LOG"; echo "HOST ${DOCKER_HOST:-local}" >> "$STUB_LOG"
 case "$1 $2" in
   "ps --filter") echo "$STUB_RUNNING" ;;
   "ps -a") echo "ssh: a warning" >&2; printf 'agent-lfcbot: Up 2 hours\nclaude-lfcbot: Exited\n' ;;
-  "container inspect") [ -n "$STUB_EXISTS" ] ;;
+  "container inspect")
+    [ "$3" = -f ] || { [ -n "$STUB_EXISTS" ]; exit; }
+    h="${DOCKER_HOST#ssh://}"; echo "ssh: a warning" >&2
+    grep "^${h:-$AGENT_HERE} " <<<"$STUB_FOUND" | cut -d' ' -f2- | grep . || { echo "Error: No such container: $5" >&2; exit 1; } ;;
+  "image inspect") [ -z "$STUB_NO_IMAGE" ] || [ "$3" != "$STUB_NO_IMAGE" ] ;;
   "network inspect") echo "$STUB_NET" ;;
   "inspect -f") echo "$STUB_STATE" ;;
   "exec -it")   # two terminals' clients, this one's and another's, and then maybe a dropped connection
@@ -282,8 +286,8 @@ class Entrypoint(unittest.TestCase):
         self.assertEqual((r.returncode, r.stdout, os.listdir(self.d + "/work")), (1, "", []))
 
 
-class Script(unittest.TestCase):
-    def run_agent(self, *args, running="", exists="", net="true isolated false [invalid IP]", state="0 healthy", drop="", keys="", me="server", down="", pub="", wsl="3.0.3.0", error=""):
+class AgentScript(unittest.TestCase):
+    def run_agent(self, *args, running="", exists="", net="true isolated false [invalid IP]", state="0 healthy", drop="", keys="", me="server", down="", pub="", wsl="3.0.3.0", error="", found="", image="", cwd=None, key=""):
         with tempfile.TemporaryDirectory() as d:
             stub, log = os.path.join(d, "docker"), os.path.join(d, "log")
             with open(stub, "w") as f:
@@ -296,16 +300,16 @@ class Script(unittest.TestCase):
             for path, text in ((".ssh/id.pub", pub), (".config/opencode/.secrets/llamacpp-api-key", "deskkey"),
                                ("wsl.exe", f"#!/bin/bash\nprintf 'WSL-Version: {wsl}\\r\\nKernel: 6.18.9\\r\\n' | iconv -t UTF-16LE\n"),
                                ("ssh", '#!/bin/bash\n[ "$2" != wsl ] || exec wsl.exe\n'
-                                       '[ "$2" = server ] && echo "hostname 192.0.2.1" || echo "hostname $2"\n')):
+                                       '[ "$2" = server ] && echo "hostname 192.0.2.1" || echo "hostname $2"\n' + f'printf "{key}"\n')):
                 os.makedirs(os.path.dirname(os.path.join(d, path)), exist_ok=True)
                 with open(os.path.join(d, path), "w") as f:
                     f.write(text)
             for tool in ("ssh", "wsl.exe"):
                 os.chmod(os.path.join(d, tool), 0o755)
             env = dict(os.environ, DOCKER=stub, HOME=d, STUB_LOG=log, STUB_RUNNING=running, STUB_EXISTS=exists,
-                       STUB_NET=net, STUB_STATE=state, STUB_DROP=drop, STUB_DOWN=down, STUB_ERROR=error, AGENT_HERE=me,
+                       STUB_NET=net, STUB_STATE=state, STUB_DROP=drop, STUB_DOWN=down, STUB_ERROR=error, AGENT_HERE=me, STUB_FOUND=found, STUB_NO_IMAGE=image,
                        PATH=d + ":" + os.environ["PATH"], LLAMACPP_API_KEY="sekret" if me == "server" else "")
-            r = subprocess.run(["bash", os.path.join(ROOT, "server", "scripts", "agent.sh"), *args], env=env, capture_output=True, text=True)
+            r = subprocess.run(["bash", os.path.join(ROOT, "server", "scripts", "agent.sh"), *args], env=env, cwd=cwd, capture_output=True, text=True)
             with open(log) as f:
                 log = f.read().splitlines()
             for l in log:   # the guard works on after the script has gone
@@ -316,6 +320,8 @@ class Script(unittest.TestCase):
             self.out, self.hosts = r.stdout, {l[5:] for l in log if l.startswith("HOST ")}
             return r.returncode, r.stderr, [l for l in log if not l.startswith("HOST ")]
 
+
+class Script(AgentScript):
     UP = ("up", "lfcbot", "https://github.com/o/r")
 
     def test_up_passes_the_key_through_the_environment_only(self):
@@ -438,6 +444,96 @@ class Script(unittest.TestCase):
         for args in (("up", "Bad Name", "https://github.com/o/r"), ("up", "ok", "git@github.com:o/r"), ("stop", "../x"), ("attach", ""),
                      ("claude", "up", "Bad Name", "https://github.com/o/r"), ("claude", "stop", "../x")):
             self.assertEqual(self.run_agent(*args)[::2], (1, []))
+
+
+class Open(AgentScript):
+    """`agent.sh <project>`, and `agent.sh` in a project's folder: find the workspace or make it, then open it."""
+    REPO = "https://github.com/Owner/LFC-bot"
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.d = tmp.name
+        self.git("init", "-q", "-b", "main", "work")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one", cwd="work")
+        self.git("clone", "-q", "--bare", "work", "Owner/LFC-bot")   # what GitHub shows without a sign-in
+        self.git("remote", "add", "origin", self.REPO, cwd="work")
+        github = {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": f"url.file://{self.d}/.insteadOf", "GIT_CONFIG_VALUE_0": "https://github.com/"}
+        patch = mock.patch.dict(os.environ, github)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.git("fetch", "-q", "origin", cwd="work")
+
+    def git(self, *args, cwd=""):
+        return subprocess.run(["git", *args], cwd=os.path.join(self.d, cwd), capture_output=True, text=True, check=True).stdout
+
+    def opened(self, *args, folder=False, me="desktop", **kw):
+        """The exit code, and the machine and container whose screen opened."""
+        rc, self.err, self.log = self.run_agent(*args, me=me, cwd=os.path.join(self.d, "work" if folder else ""), **kw)
+        for l in self.log:
+            if l.startswith("OTHER"):
+                os.kill(int(l.split()[1]), 9)
+        return rc, [l.split()[4] for l in self.log if l.startswith("exec -it")], sorted(self.hosts)
+
+    def test_it_opens_where_the_workspace_is(self):
+        here, there, node3 = (f"{m} {{}} {self.REPO}" for m in ("desktop", "server", "node3"))
+        for found, where in (((there.format("false"), here.format("false")), "server"), ((there.format("false"), here.format("true")), "desktop"),
+                             ((here.format("false"),), "desktop"), ((node3.format("false"), here.format("false")), "desktop")):
+            for args, folder in ((("lfcbot",), False), ((), True)):
+                rc, screens, _ = self.opened(*args, folder=folder, found="\n".join(found), exists="1")
+                self.assertEqual((rc, screens), (0, ["agent-lfcbot"]), self.err)
+                self.assertTrue(self.out.startswith(f"agent-lfcbot is on {where}"), self.out)
+                self.assertEqual("another copy on" in self.out, len(found) == 2)
+                self.assertFalse([l for l in self.log if l.startswith("compose")])
+
+    def test_the_machine_can_be_picked(self):
+        found = f"server true {self.REPO}\ndesktop false {self.REPO}"
+        for args in (("lfcbot", "--on", "desktop"), ("--on", "desktop", "lfcbot")):
+            self.assertEqual(self.opened(*args, found=found, exists="1"), (0, ["agent-lfcbot"], ["local"]))
+        self.assertEqual(self.opened("claude", "lfcbot", "--on", "server", found=found, exists="1"), (0, ["claude-lfcbot"], ["ssh://server"]))
+
+    def test_a_project_without_one_gets_it_on_the_server(self):
+        for address in (self.REPO, self.REPO + ".git", "git@github.com:Owner/LFC-bot.git", "ssh://git@github.com/Owner/LFC-bot", "https://me:sekrit@github.com/Owner/LFC-bot/"):
+            self.git("remote", "set-url", "origin", address, cwd="work")
+            rc, screens, _ = self.opened(folder=True, down="ssh://node3", error="timed out")
+            self.assertEqual((rc, screens), (0, ["agent-lfcbot"]), self.err)
+            self.assertEqual(self.out.splitlines()[0], f"Making a workspace for {self.REPO} on server (no answer from: node3)")
+            self.assertIn("limits=2,4g", next(l for l in self.log if l.startswith("ENV")))
+            self.assertNotRegex(self.out + self.err + "".join(self.log), "Only in this folder|sekrit@")
+        self.assertEqual(self.opened("mine", self.REPO)[:2], (0, ["agent-mine"]))
+
+        self.opened(folder=True, down="ssh://node3", error="'docker' is not recognized")   # node3 today: nothing to miss there
+        self.assertNotIn("no answer", self.out)
+
+    def test_it_says_what_stays_behind(self):
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "two", cwd="work")
+        open(os.path.join(self.d, "work", "new.txt"), "w").close()
+        self.assertEqual(self.opened(folder=True)[0], 0)
+        self.assertIn("Only in this folder, so not in the workspace: 1 commits and 1 changed files\n", self.out)
+
+    def test_nothing_starts_when_it_cannot_work(self):
+        other = "server false https://github.com/Owner/lfcbot"
+        for args, kw, why in ((("lfcbot",), {}, "has no workspace yet"), ((), {}, "name a project"),
+                              (("x", "https://github.com/Owner/private"), {}, "only public repos"), (("x", "https://example.com/a/b"), {}, "the repo is"),
+                              ((), {"folder": True, "found": other}, "is for https://github.com/Owner/lfcbot"), (("status", "--on"), {}, "--on takes"),
+                              ((), {"folder": True, "image": "agent:1"}, "run 'agent build --on server' first"), (("claude",), {"folder": True, "image": "claude-agent:1"}, "run 'agent claude build --on server' first"),
+                              ((), {"folder": True, "down": "ssh://server"}, "no answer from Docker on server"),
+                              (("lfcbot",), {"found": f"server false {self.REPO}", "exists": "1", "running": "claude-lfcbot"}, "claude-lfcbot is running on server")):
+            rc, screens, _ = self.opened(*args, **kw)
+            self.assertEqual((rc, screens, [l for l in self.log if l.startswith(("compose", "start"))]), (1, [], []), self.err)
+            self.assertIn(why, self.err)
+        self.assertEqual(self.opened("--help")[0], 2)
+        self.assertIn("agent.sh status", self.err)
+        self.assertIn("agent.sh ... --on", self.err)
+
+    def test_the_ssh_entry_for_the_claude_app(self):
+        entry = "Host claude-lfcbot\n  User attempt\n  ProxyCommand {}docker exec -i claude-lfcbot /usr/sbin/sshd -i\n  ConnectTimeout 120\n"
+        for found, key, want in (("server true x", "", entry.format("ssh server ")), ("desktop true x", "identityfile ~/.ssh/one\n", entry.format("")),
+                                 ("", "identityfile ~/.ssh/one\n", entry.format("ssh server ") + "  IdentityFile ~/.ssh/one\n"),
+                                 ("", "identityfile a\nidentityfile b\n", entry.format("ssh server "))):
+            self.assertEqual(self.opened("claude", "ssh", "lfcbot", found=found, key=key.replace("\n", "\\n"))[0], 0, self.err)
+            self.assertEqual(self.out, want)
+        self.assertEqual(self.opened("ssh", "lfcbot")[0], 1)
 
 
 if __name__ == "__main__":
