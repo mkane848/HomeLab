@@ -13,6 +13,8 @@
 #   agent.sh status                   every agent container, on all three machines
 #   agent.sh claude ...               the same for the Claude Code workspace; attach opens its terminal
 #   agent.sh claude --model ...       when this makes a workspace, let its scripts use the fleet's models too
+#   agent.sh claude phone <project>   start its sessions from your phone: sign in once in the window this opens, then close it.
+#                                     `off` after the project turns that off
 #   agent.sh claude ssh <project>     print the entry that lets the Claude app on the desktop open it
 #   agent.sh ... --on <machine>       any of these on server, desktop or node3, through Docker over ssh. Without it: here
 #
@@ -66,7 +68,7 @@ compose() {
   [ $kind = agent ] || files+=(-f "$repo/server/docker/agent/docker-compose.claude.yml")
   "$D" compose "${files[@]}" "$@"
 }
-usage() { sed -n '4,17p' "$0" >&2; exit 2; }
+usage() { sed -n '4,19p' "$0" >&2; exit 2; }
 # Without isolated mode the agent reaches its host's own ports. Docker 29 prints a missing gateway as "invalid IP"
 # (Go's text for an empty address). Anything else is refused, an older Docker that ignored the mode included.
 isolated() {
@@ -189,12 +191,20 @@ case "${1:-}" in
       esac
     done
     die "$kind-$2 is still starting after 2 minutes (a large clone?): see docker logs $kind-$2" ;;
-  attach)
-    name "${2:-}"; id="$(openssl rand -hex 8)"
+  attach|phone)
+    name "${2:-}"
+    if [ "$1" = phone ]; then
+      [ $kind = claude ] || die "phone sessions are Claude's: agent claude phone $2"
+      [[ "${3:-off}" = off ]] || die "after the project, only 'off'"
+      find_it "$2"; [ -n "$at" ] || die "$2 has no Claude workspace${silent:+ (no answer from:$silent)}; make one first"
+      use "$at"; [ -z "${3:-}" ] || exec "$D" exec "$kind-$2" agent-phone off
+    fi
+    id="$(openssl rand -hex 8)"
     [ $kind = claude ] || behind "$kind-$2" >/dev/null   # refreshes the note OpenCode reads; Claude has its own hook
     exec {hold}> >(guard "$2" "$id")   # only this script holds the pipe, so it closes when the script ends or is killed
     client=(opencode --server http://127.0.0.1:4096)
     [ $kind = agent ] || client=(tmux new-session -A -s claude -c /work claude)
+    [ "$1" = attach ] || client=(tmux new-session -A -s phone agent-phone)
     "$D" exec -it -e "AGENT_ATTACH=$id" "$kind-$2" "${client[@]}" {hold}>&- ;;
   key)
     name "${2:-}"; find_it "$2"; [ -n "$at" ] || die "$2 has no workspace${silent:+ (no answer from:$silent)}; make one first"
