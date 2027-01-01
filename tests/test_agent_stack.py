@@ -130,7 +130,8 @@ class ClaudeCompose(unittest.TestCase):
         self.assertEqual(set(old) - set(env), {"OPENCODE_PASSWORD", "OPENCODE_CONFIG"})
         self.assertEqual((old["LLAMACPP_API_KEY"], env["LLAMACPP_API_KEY"]), ("k", ""))   # its own variable, empty unless asked for
         self.assertEqual(set(env) - set(old), {"AGENT_SSH_KEYS", "DISABLE_AUTOUPDATER"})
-        own = {"build", "container_name", "environment", "healthcheck", "image", "tmpfs", "volumes"}
+        self.assertEqual(a["hostname"], "claude-t")   # what the phone shows
+        own = {"build", "container_name", "environment", "healthcheck", "hostname", "image", "tmpfs", "volumes"}
         self.assertEqual({k: v for k, v in a.items() if k not in own}, {k: v for k, v in was.items() if k not in own})
         self.assertEqual((p["image"], p["build"]["dockerfile_inline"].split("\n")[:2]),
                          ("claude-proxy:1", ["FROM agent-proxy:1", "COPY --chmod=0644 squid-claude.conf /etc/squid/squid.conf"]))
@@ -186,6 +187,7 @@ class Files(unittest.TestCase):
 
     def test_a_session_hears_of_the_model_only_if_it_has_one(self):
         self.assertIn("COPY --chmod=0755 agent-model.sh /usr/local/bin/agent-model", read("server", "docker", "agent", "claude.dockerfile"))
+        self.assertIn("COPY --chmod=0755 agent-phone.sh /usr/local/bin/agent-phone", read("server", "docker", "agent", "claude.dockerfile"))
         say = lambda key: subprocess.run(["bash", os.path.join(AGENT, "agent-model.sh")], env={"LLAMACPP_API_KEY": key}, capture_output=True, text=True, check=True).stdout
         self.assertEqual(say(""), "")
         told, server = say("sekret"), jsonc(read("server", "docker", "agent", "opencode.jsonc"))
@@ -242,21 +244,41 @@ class Entrypoint(unittest.TestCase):
         self.assertEqual(self.start("fe80 02 40 20 80 eth0\n", ("echo", "claude")).stdout, "")
 
     def test_claude_workspace_keeps_its_host_key_and_hands_sessions_the_proxy(self):
-        for name, body in (("tmux", ":"), ("ssh-keygen", 'date +%N > "${@: -1}"')):
+        for name, body in (("tmux", 'echo "$*" >> ~/calls'), ("ssh-keygen", 'date +%N > "${@: -1}"')):
             with open(os.path.join(self.d, name), "w") as f:
                 f.write("#!/bin/bash\n" + body + "\n")
             os.chmod(f.name, 0o755)
         env = {"HOME": self.d, "PATH": self.d + ":" + os.environ["PATH"], "HTTPS_PROXY": "http://proxy:3128", "no_proxy": "localhost",
                "GIT_AUTHOR_NAME": "claude-t", "UV_CACHE_DIR": "/cache/uv", "LLAMACPP_API_KEY": "k", "AGENT_SSH_KEYS": "key one\nkey two", "OTHER": "x"}
         seen = []
-        for _ in range(2):
+        for phone in (False, True):   # the owner turned phone sessions on in between
+            if phone:
+                open(self.d + "/.agent-phone", "w").close()
             subprocess.run(["bash", os.path.join(AGENT, "claude-workspace.sh")], env=env, check=True)
             seen.append(read(self.d, ".ssh", "host_ed25519"))
         self.assertEqual(seen[0], seen[1])
+        self.assertEqual(read(self.d, "calls").splitlines(), ["start-server", "start-server", "new-session -d -s phone agent-phone"])
         self.assertEqual(read(self.d, ".ssh", "authorized_keys"), "key one\nkey two\n")
         self.assertEqual({l.split("=")[0] for l in read(self.d, ".ssh", "environment").splitlines()},
                          {"PATH", "HTTPS_PROXY", "no_proxy", "GIT_AUTHOR_NAME", "UV_CACHE_DIR", "LLAMACPP_API_KEY"})
         self.assertEqual(os.stat(self.d + "/.ssh/environment").st_mode & 0o777, 0o600)
+
+    def test_phone_sessions_sign_in_once_and_come_back_after_an_outage(self):
+        # A stand-in claude whose sign-in works the second time, and whose server ends each time; the third pause ends the test.
+        stubs = {"claude": 'echo "$*" >> ~/log; case "$1 $2" in "auth status") [ -e ~/in ] ;; "auth login") [ ! -e ~/tried ] || touch ~/in; touch ~/tried ;; esac',
+                 "sleep": 'echo "sleep $*" >> ~/log; [ "$(grep -c sleep ~/log)" -lt 3 ] || kill $PPID', "tmux": 'echo "tmux $*" >> ~/log'}
+        for name, body in stubs.items():
+            with open(os.path.join(self.d, name), "w") as f:
+                f.write("#!/bin/bash\n" + body + "\n")
+            os.chmod(f.name, 0o755)
+        env = {"HOME": self.d, "WORK": self.d + "/work", "PATH": self.d + ":" + os.environ["PATH"]}
+        phone = lambda *a: subprocess.run(["bash", os.path.join(AGENT, "agent-phone.sh"), *a], env=env, capture_output=True, text=True, timeout=20)
+        phone()
+        ask, login, serve = "auth status", "auth login --claudeai", "remote-control --spawn same-dir --capacity 3"
+        self.assertEqual(read(self.d, "log").splitlines(), [ask, login, ask, "sleep 30", ask, login, ask, serve, "sleep 30", ask, ask, serve, "sleep 30"])
+        self.assertTrue(os.path.exists(self.d + "/.agent-phone"))
+        self.assertEqual((phone("off").returncode, os.path.exists(self.d + "/.agent-phone")), (0, False))
+        self.assertEqual(read(self.d, "log").splitlines()[-1], "tmux kill-session -t =phone")
 
     def test_a_later_start_keeps_the_work(self):
         self.start()
@@ -650,6 +672,16 @@ class Open(AgentScript):
         rc, screens, _ = self.opened(*args, typed="\n", github="403")
         self.assertEqual((rc, screens, [l for l in self.log if l.startswith("start")]), (1, [], []))
         self.assertIn("rm -f agent-x agent-x-proxy", self.log)
+
+    def test_phone_sessions_open_in_the_claude_workspace(self):
+        found = f"server true {self.REPO}"
+        self.assertEqual(self.opened("claude", "phone", "lfcbot", found=found)[:2], (0, ["claude-lfcbot"]), self.err)
+        self.assertRegex(next(l for l in self.log if l.startswith("exec -it")), r"claude-lfcbot tmux new-session -A -s phone agent-phone$")
+        self.opened("claude", "phone", "lfcbot", "off", found=found)
+        self.assertIn("exec claude-lfcbot agent-phone off", self.log)
+        for args, found in ((("phone", "lfcbot"), found), (("claude", "phone", "lfcbot", "on"), found), (("claude", "phone", "lfcbot"), "")):
+            rc, screens, _ = self.opened(*args, found=found)
+            self.assertEqual((rc, screens, [l for l in self.log if l.startswith("exec claude")]), (1, [], []), args)
 
     def test_copy_takes_a_folder_in_and_never_a_secret(self):
         for path in ("data/snap/a.pdf", "data/app.db", "data/.env", "data/.env.local", "data/x.env", "data/.git/config"):

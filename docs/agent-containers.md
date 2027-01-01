@@ -214,11 +214,20 @@ its `ProxyCommand`: `docker exec -i claude-<project> /usr/sbin/sshd -i` (not tri
 The desktop's plugins don't come along: the app named two whose hooks run only once they are installed in the workspace.
 Add one only where a project needs it.
 
-**In a terminal, or on the phone.** `agent.sh claude attach <project>` opens Claude Code in a tmux session that outlives the
-terminal. It needs the owner's own claude.ai sign-in, once; the home volume keeps it. After that,
-[Remote Control](https://code.claude.com/docs/en/remote-control) (`/remote-control`) shows the session in the phone app. A
-`claude setup-token` token can't start it, a stopped server's sessions can be brought back for about four hours, and a
-network outage of about 10 minutes ends it.
+**In a terminal.** `agent.sh claude attach <project>` opens Claude Code in a tmux session that outlives the terminal. It needs the
+owner's own claude.ai sign-in, once; the home volume keeps it.
+
+**From the phone.** `agent claude phone <project>` opens a window that runs
+[Remote Control](https://code.claude.com/docs/en/remote-control) in the workspace. The first time, the owner signs in there and
+answers two questions: trust `/work`, and turn Remote Control on. Then the window can close. In the Claude app, `claude-<project>` is
+under **Code**, in the **Devices** list, and a session started there runs in the workspace. Nothing goes through the desktop.
+
+- **It comes back** when the workspace starts, and after an outage: Remote Control ends after about 10 minutes without a network,
+  and is started again every 30 seconds. Its sessions return if that is within about four hours.
+- **Up to 3 sessions share `/work`.** Separate worktrees would lack the files that git leaves out, such as a data folder. So two
+  sessions can edit the same file, as can the app's own over ssh.
+- **Turn it off:** `agent claude phone <project> off`. The sign-in stays, until `claude auth logout` there.
+
 
 **A Python project, or one whose scripts use the local model.** PublicMenace is the first (chosen 2026-12-30). In its folder:
 
@@ -258,7 +267,7 @@ From a look at the desktop's Claude sessions of the last ten days (2026-12-29):
 | Private repos | Step 4 | A key to clone with, and a one-time copy of data files that aren't in git |
 | Python projects | Step 5, built | `uv` and Python 3.12 in the image, PyPI on the allowlist |
 | Sessions that call a local model | Step 5, built | `agent claude --model`. Today they reach it over ssh to the server |
-| Sessions started from the phone | Step 5 | Remote Control's server mode in the workspace, and the owner's sign-in there, once. Today the desktop answers them |
+| Sessions started from the phone | Step 5, built | `agent claude phone`, and the owner's sign-in there, once. Today the desktop answers them |
 | Video clips | Not yet | The footage is on the desktop's drives and the text reader uses node3's GPU. Needs a design of its own |
 | Running the fleet (ssh to the machines, installs) | No | A container that holds those keys controls every machine, so it protects nothing |
 | Windows builds, games, emulators, fixes to the PC | No | Windows itself |
@@ -312,7 +321,7 @@ owner's yes.
 | 2 | **One command on the desktop:** an `agent` PowerShell command that opens a project's OpenCode in its container, and prints the ssh entry for the Claude app. **Built 2026-12-29 and tried on the desktop** | Goal 2 | agent |
 | 3 | **node3 joins.** Virtualization on in its firmware, at the machine, then Docker Desktop with WSL 3.0.3 or later; then a watcher that stops its workspaces when a game or a render starts (`Get-RunningGame` in `run-window.ps1` detects games) | Goal 1 for node3 | owner: firmware and Docker; agent |
 | 4 | **Pushes and private repos:** `agent key <project>`. **Built 2026-12-30, not tried against GitHub** | Real work comes out; changing machine works | agent; the owner makes each key and LFCbot's rule |
-| 5 | **More Claude sessions**, PublicMenace first: Python, the local model and a data folder (**built 2027-01-01, not tried on the machines**), then Remote Control started by the workspace | Goal 3 | agent; the owner signs in once |
+| 5 | **More Claude sessions**, PublicMenace first: Python, the local model, a data folder, and sessions started from the phone. **Built 2027-01-01, not tried on the machines** | Goal 3 | agent; the owner signs in once |
 | 6 | **Several at once.** Measure two workspaces beside `qwen3.6`, then lift the limit of one and pick a free machine automatically | Flexible use of the fleet | agent |
 | 7 | **Video:** a design, once 1 to 5 are in use | | agent and owner |
 
@@ -363,6 +372,8 @@ and changed nothing there. Still open:
   217 tests and its frontend's checks passed inside, `/v1/` answered with the key, and the engine's other paths, another port,
   `example.com`, and the engine in a workspace made without `--model` did not. The Claude image's ssh server, a private
   repo's clone and `copy` from Git Bash were not part of it.
+- **Sessions from the phone.** Tried with a stand-in for `claude` and a real tmux, and the real 2.1.358 without a sign-in, which
+  says it needs one. The sign-in, the two questions and the phone's own list need the owner.
 - What an OpenCode server uses by itself, beside the tools. The test's container ran the tools only.
 - Two agents at once, and an agent beside the household chat.
 - **`agent.sh --on`, on the real machines.** Tried 2026-12-29 with a container without Docker standing in for the desktop, on

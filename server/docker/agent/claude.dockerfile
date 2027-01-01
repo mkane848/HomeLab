@@ -15,6 +15,7 @@ COPY sshd_config /etc/ssh/sshd_config
 RUN mkdir -p /etc/claude-code
 COPY --chmod=0644 managed-settings.json /etc/claude-code/managed-settings.json
 COPY --chmod=0755 agent-model.sh /usr/local/bin/agent-model
+COPY --chmod=0755 agent-phone.sh /usr/local/bin/agent-phone
 COPY claude-workspace.sh /usr/local/bin/claude-workspace
 USER attempt
 CMD ["claude-workspace"]

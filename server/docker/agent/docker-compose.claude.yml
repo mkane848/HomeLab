@@ -15,6 +15,7 @@ services:
     build: !override {context: ., dockerfile: claude.dockerfile}
     image: claude-agent:1
     container_name: claude-${AGENT_PROJECT}
+    hostname: claude-${AGENT_PROJECT}   # the name the phone shows
     environment:
       LLAMACPP_API_KEY: ${AGENT_MODEL_KEY-}   # empty, unless the workspace is made with `--model`
       OPENCODE_PASSWORD: !reset null
