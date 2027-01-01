@@ -72,6 +72,9 @@ read 2026-11-08):
    - Name it "Household", with base model `qwen3:8b`.
    - Paste the prompt file's text as the system prompt.
    - Under Tools, tick the Grocy tool.
+   - Under Capabilities, leave **off** the built-in tools, web search, code interpreter, terminal, memory and image
+     generation, as for Health and Meals: with them on, the model can save notes and events without asking. Later
+     pushes keep these settings as they are.
    - Under Advanced Params, set Function Calling to **Native**. Save.
 5. **Other users:** Admin Panel → Users → **+** for each adult. They pick "Household" from the model menu.
 6. **On the phone:** open the same address in Safari, then Share → Add to Home Screen.
