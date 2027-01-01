@@ -7,7 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **desktop: `agent` opens a project's OpenCode in its container (2026-12-29; not tried on the desktop).** Run in the project's
+- **server: a workspace's log says how its checkout is after it moved to main (2026-12-30).** It said "Nothing was merged into
+  it" just before the move. The agent's own note was right. Existing workspaces get it with `build`, `remove`, `up`.
+- **desktop: `agent` opens a project's OpenCode in its container (2026-12-29; tried on the desktop 2026-12-30).** Run in the project's
   folder, or with its name. It finds the workspace on the server, the desktop or node3, or makes one on the server.
   `agent claude ssh <project>` prints the entry for the Claude app. It comes with `opencode-profiles.ps1`, so a `$PROFILE`
   that has the `opencode <profile>` line needs only an updated checkout. `agent.sh` takes `--on` anywhere in a command, and a
