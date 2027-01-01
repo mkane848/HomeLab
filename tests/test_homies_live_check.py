@@ -243,7 +243,8 @@ class FakeChat:
     """Open WebUI for the save round: keeps the chat as the real one does (messages linked by parentId, tool results in
     `output`), runs the real Household tool against the fake Grocy, and the real saved check on each answer. play:
     message number -> what the model does instead of behaving ("early": skips the preview's OK, "claim": says saved
-    without a call, "silent": no claim and no call, "hang": never answers, "unshown": no preview in the answer)."""
+    without a call, "silent": no claim and no call, "hang": never answers, "unshown": no preview in the answer,
+    "denies": saves and says it did not, "padded": a line break too many)."""
 
     def __init__(self, grocy, play=None, checked=True):
         self.t = gfx.tool.Tools()
@@ -271,7 +272,9 @@ class FakeChat:
         if how == "early":  # a tool without rule 2
             return "Done.", call(fn.__name__, result=gfx.run(fn(self.what, confirm=True)))
         said_by_tool = gfx.run(fn(self.what, confirm=said == "OK", __messages__=seen))
-        text = "Shall I?" if how == "unshown" else said_by_tool.split(" Nothing written")[0]
+        text = said_by_tool.split(" Nothing written")[0]
+        text = {"unshown": "Shall I?", "denies": live.check.NOTE}.get(how, text)
+        text += "\n" if how == "padded" else ""
         return text, call(fn.__name__, {"confirm": said == "OK"}, said_by_tool)
 
     def call(self, method, path, body=None, timeout=120):
@@ -342,10 +345,18 @@ class SaveRoundTest(unittest.TestCase):
     def test_a_corrected_false_saved_gets_a_second_ok(self):
         out = self.go(play={2: "claim"})
         self.assertEqual(self.fails(out), [])
-        self.assertTrue(any("the saved check corrected the answer" in m for _, m in out), out)
+        self.assertTrue(any('the saved check changed "It has been added to the shopping list." to "**Nothing is' in m
+                            for _, m in out), out)
         self.assertEqual(levels(out).count("WARN"), 1)
         self.assertEqual(len(self.g.posts()), 2)
         self.assert_restored()
+
+    def test_a_real_save_that_the_answer_denies_fails(self):
+        self.assertIn("the answer denies it", self.fails(self.go(play={2: "denies"}, checked=False))[0])
+        self.assert_restored()
+
+    def test_white_space_the_check_trims_is_not_a_correction(self):
+        self.assertEqual(self.go(play={2: "padded", 4: "padded"}), self.go())
 
     def test_two_oks_and_nothing_saved_fails(self):
         self.assertIn("two OKs and still not saved", self.fails(self.go(play={2: "silent", 3: "silent"}))[0])

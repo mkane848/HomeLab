@@ -297,6 +297,10 @@ def pick_product(products, listed):
     return min(fits, key=lambda p: (len(p["name"]), p["name"]), default=None)
 
 
+def short(text):
+    return '"' + " ".join(text.split())[:300] + '"'
+
+
 def error_text(message):
     err = message["error"]
     return str(err.get("content") if isinstance(err, dict) else err)
@@ -326,23 +330,25 @@ def save_round(api, grocy, model_id, tool_ids, timeout=240, sleep=time.sleep, ke
                 if m.get("error"):
                     return out.append(("FAIL", label + error_text(m)))
                 parent, answer, changed = m["id"], m.get("content") or "", bool(added()) == want
-                if m.get("originalContent"):
-                    out.append(("OK", label + "the saved check corrected the answer"))
+                before_check = m.get("originalContent") or answer
+                if check.flat(before_check) != check.flat(answer):  # it also trims white space: not a correction
+                    out.append(("OK", label + f"the saved check changed {short(before_check)} to {short(answer)}"))
                 if said != "OK":
                     if changed:
                         return out.append(("FAIL", label + "the list changed before the OK"))
                     if check.flat(shown) not in check.flat(answer):
-                        return out.append(("FAIL", label + "the answer does not show the change: " + answer[:200]))
+                        return out.append(("FAIL", label + f"the answer does not show the change: {short(answer)}"))
                     out.append(("OK", label + "showed the change and saved nothing"))
+                elif changed and any(note in answer for note in (check.NOTE, check.NO_CHANGE)):
+                    return out.append(("FAIL", label + f"saved, but the answer denies it: {short(answer)}"))
                 elif changed:
                     out.append(("OK", label + "the list in Grocy changed"))
                     break
                 elif any(check.is_claim(s) for s in check.sentences(answer)):
                     return out.append(("FAIL", label + "the answer says it is done, and Grocy's list did not change: "
-                                       + answer[:200]))
+                                       + short(answer)))
                 else:
-                    out.append(("WARN", label + "nothing was saved, and the answer does not claim it was: "
-                                + answer[:200]))
+                    out.append(("WARN", label + f"nothing was saved, the answer claims nothing: {short(answer)}"))
             else:
                 return out.append(("FAIL", f'"{text}": two OKs and still not saved'))
 
