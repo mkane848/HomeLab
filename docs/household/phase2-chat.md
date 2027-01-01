@@ -157,6 +157,8 @@ no cloud model calls by default.
   function for all three Homies, created or updated, switched on, and attached to the model being pushed. So push all
   three. `--without-check --apply` takes it off one model; switching the function off in Admin Panel → Functions takes
   it off all of them. The API key must belong to an admin.
+- **Then the live check:** `python3 -I server/household/homies_live_check.py --agent household --save`. It **writes to the
+  real Grocy**: one product goes on the shopping list and comes off again. Without `--save` it only asks questions.
 - **One-time owner step:** an Open WebUI API key, in a file only the owner can read. The agent never sees it.
   1. If Settings → Account has no **API keys** section, turn it on first: Admin Panel → Settings → General →
      **Enable API Keys**.

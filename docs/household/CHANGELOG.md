@@ -10,6 +10,16 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
+- **tests: the Homies' live check can make one real save (2027-01-01; not run on the server yet).** The saving rules were
+  tested only against a fake Grocy: the live check asked read-only questions, and only of Health and Meals.
+  - **`--save`:** through the real Household chat it puts a product that is on no list on the shopping list and takes it
+    off again, each after an "OK", and reads the list from Grocy after every message. It fails when the list changes
+    before the OK, or when an answer says "saved" and it is not. Its line is always taken off again, or named in a FAIL.
+  - **Household is checked too,** with two read-only questions; all three Homies are now the default.
+  - **Every question is sent as the chat page sends it** (`user_message`, Open WebUI 0.13.2 `main.py`), so Open WebUI
+    keeps the question in the chat and the saved check sees it. It was left out before.
+  - **Tests:** `test_homies_live_check.py` 38 (16 new), with the real tool and the real saved check. Mutation-checked
+    twenty-three ways, each red.
 - **feat: `openwebui_push.py` installs the saved check (2026-12-29; deployed 2026-12-30).** Each `--agent X --apply` creates or
   updates the function of the entry below, switches it on and adds it to that model's `filterIds`, keeping any other
   filter; it fails if Open WebUI does not report it back active. `--without-check` detaches it. It needs an admin's key.
