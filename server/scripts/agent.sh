@@ -264,7 +264,7 @@ case "${1:-}" in
       [ -z "$url" ] || [ "${url,,}" = "${its_repo,,}" ] || die "$kind-$p on $at is for $its_repo. Give this one another name: <name> $url"
       echo "$kind-$p is on $at${copies:+, with another copy on:$copies}${silent:+ (no answer from:$silent)}"
     fi
-    self=(bash "${BASH_SOURCE[0]}" --on "$at"); [ $kind = agent ] || self+=(claude)
+    self=(bash "${BASH_SOURCE[0]}" --on "$at"); [ $kind = agent ] || self+=(claude); [ -z "$model" ] || self+=(--model)
     "${self[@]}" up "$p" ${url:+"$url"}
     exec "${self[@]}" attach "$p" ;;
 esac
