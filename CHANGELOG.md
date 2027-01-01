@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **desktop: `agent` opens a project's OpenCode in its container (2026-12-29; not tried on the desktop).** Run in the project's
+  folder, or with its name. It finds the workspace on the server, the desktop or node3, or makes one on the server.
+  `agent claude ssh <project>` prints the entry for the Claude app. It comes with `opencode-profiles.ps1`, so a `$PROFILE`
+  that has the `opencode <profile>` line needs only an updated checkout. `agent.sh` takes `--on` anywhere in a command, and a
+  machine without the images says so.
 - **server: a workspace says when its checkout is behind main (2026-12-29; not deployed).** `agent-behind` fetches when a
   workspace starts, on `agent.sh attach` and `status`, and at the start of each Claude session, and tells the agent. A
   checkout nobody has worked in moves to main; any other stays. An existing workspace gets it with `build`, `remove`, `up`.

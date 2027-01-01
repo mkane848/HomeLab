@@ -27,6 +27,7 @@ work from any PowerShell window. Step-by-step first run: [docs/start-here.md](..
 
 - `scripts/opencode.ps1` — launch OpenCode with a profile's models (`-Profile <name>`)
 - `scripts/opencode-profiles.ps1` + `scripts/install-opencode-profiles.ps1` — `opencode <profile>` from any PowerShell
+- `scripts/agent.ps1` — `agent` from any PowerShell: a project's OpenCode in its container ([docs/agent-containers.md](../docs/agent-containers.md)); comes with `opencode-profiles.ps1`
 - `scripts/opencode-standalone.ps1` — dot-sourced by `opencode.ps1`: OpenCode 2.x needs `--standalone` for a profile's env to reach it
 - `scripts/opencode-template.ps1` — shared helpers for staging the config template
 - `scripts/sync-opencode.ps1` — stage `opencode/global/opencode.jsonc` (+ agents, commands) into `~/.config/opencode/` on this machine, with a backup and a diff; `-Push <machine>` copies to another `opencode-client` machine (`machines.tsv`)
