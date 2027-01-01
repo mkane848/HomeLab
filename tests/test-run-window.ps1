@@ -160,11 +160,13 @@ exit $(if ($spec -and $null -ne $spec.exit) { [int]$spec.exit } else { 0 })
     function Start-AfterPhase([string]$Phase, [double]$DelaySec, [scriptblock]$Action, $Arg) {
         $cmdFile = Join-Path $tmp ("out-" + ($script:n + 1) + "/commands/$Phase.ps1")
         Start-ThreadJob -ArgumentList $cmdFile, $DelaySec, $Action, $Arg -ScriptBlock {
-            param($file, $delay, $action, $arg)
+            # The action comes as text: a script block from the main thread would run inside the window under test, and
+            # now and then break it ("the runner itself threw").
+            param($file, $delay, [string]$action, $arg)
             $until = (Get-Date).AddSeconds(120)
             while (-not (Test-Path -LiteralPath $file) -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 50 }
             Start-Sleep -Milliseconds ([int]($delay * 1000))
-            & $action $arg
+            & ([scriptblock]::Create($action)) $arg
         }
     }
     $script:n = 0

@@ -1,0 +1,14 @@
+#!/bin/bash
+# Stops a slip: a push to main, of a tag (LFCbot publishes a release for one) or of the branch every workspace starts on,
+# and a deletion. The agent could get past it. What holds is GitHub's own rule on main, which `agent.sh key` asks for.
+main="$(git symbolic-ref -q refs/remotes/origin/HEAD)"
+while read -r _ new to _; do
+  case "$to" in
+    "refs/heads/${main#refs/remotes/origin/}") why="work gets there through a pull request" ;;
+    refs/heads/agent/start) why="make a branch with a name for this work first" ;;
+    refs/heads/*) why="deleting a branch is the owner's step"; [[ "$new" =~ [^0] ]] && continue ;;
+    *) why="only branches leave this workspace" ;;
+  esac
+  echo "Not pushed: $to ($why)" >&2; exit 1
+done
+exit 0

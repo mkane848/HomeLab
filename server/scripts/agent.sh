@@ -6,6 +6,7 @@
 #   agent.sh build                    build the images (dev-base:1 and attempt:1 too, if missing)
 #   agent.sh up <project> <repo-url>  create or start it; clones the public repo on the first start
 #   agent.sh attach <project>         open its OpenCode (from elsewhere: ssh -t server HomeLab/server/scripts/agent.sh attach <project>)
+#   agent.sh key <project>            give it a GitHub key you made for its repo; it asks for the key (docs, "How work comes out")
 #   agent.sh stop <project>           stop it; the checkout and the sessions stay in their volumes
 #   agent.sh remove <project>         remove its containers, not its volumes: after `build`, the next `up` has changed settings
 #   agent.sh status                   every agent container, on all three machines
@@ -95,6 +96,39 @@ find_it() {
   done; done
 }
 public_repo() { [[ "$1" =~ ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$ ]] || die "the repo is https://github.com/<owner>/<name>"; }
+# The owner's GitHub token for one repo goes from the terminal into the workspace's volume: it is on no command line, in no
+# environment and in no file outside. A key that can push is taken only if GitHub makes everyone, the owner included, use a
+# pull request for the repo's main: GitHub's answers are read here, with the key itself. $1 is the container, $2 its repo.
+github() { printf 'user = "x-access-token:%s"\n' "$token" | curl -sS -m 20 -K - "$@"; }
+take_key() {
+  local token refs main rules id may=read api="https://api.github.com/repos/${2#https://github.com/}"
+  [ ! -t 0 ] || printf 'Paste the GitHub key for %s, then Enter (it stays hidden): ' "$2" >&2
+  IFS= read -rs token || true; token="${token//[$' \t\r']}"; echo >&2
+  [[ "$token" =~ ^github_pat_[A-Za-z0-9_]+$ ]] || die "not a fine-grained token (github_pat_...); nothing was saved"
+  refs="$(github -f "$2.git/info/refs?service=git-upload-pack" | tr -d '\0')" || die "GitHub doesn't show $2 with that key; nothing was saved"
+  main="$(grep -aom1 'symref=HEAD:refs/heads/[^ ]*' <<<"$refs")" || die "$2 has no default branch; nothing was saved"
+  case "$(github -o /dev/null -w '%{http_code}' "$2.git/info/refs?service=git-receive-pack")" in
+    200) may=push ;;
+    401|403|404) ;;
+    *) die "GitHub didn't say whether that key can push; nothing was saved" ;;
+  esac
+  if [ $may = push ]; then
+    main="${main#*refs/heads/}"
+    rules="$(github -f "$api/rules/branches/$main" | tr -d ' \n')" || rules=""   # a private repo on GitHub Free has none
+    for id in deletion non_fast_forward pull_request; do
+      [[ "$rules" = *"\"type\":\"$id\""* ]] || die "$main of $2 has no \"$id\" rule, so this key could change it directly. Add the rule, or make the key read-only (Contents: Read-only); nothing was saved"
+    done
+    for id in $(grep -o '"ruleset_id":[0-9]*' <<<"$rules" | sort -u | cut -d: -f2); do
+      grep -qE '"current_user_can_bypass":"(never|pull_requests_only)"' <<<"$(github -f "$api/rulesets/$id" | tr -d ' \n')" ||
+        die "ruleset $id of $2 may let you, and so this key, skip its rules: empty its bypass list; nothing was saved"
+    done
+  fi
+  # In the workspace's own image, so one from before keys says so. It has no network and needs none.
+  printf '%s\n%s\n' "$token" $may | "$D" run --rm -i --network none --read-only --volumes-from "$1" --entrypoint bash \
+    "$("$D" container inspect -f '{{.Image}}' "$1")" -c 'agent-key set && { [ ! -e .git/agent-ready ] || agent-key remote; }' ||
+    die "$1 did not take the key. If it is from before keys, run build, remove and up, then this again"
+  [ $may = push ] && echo "$1 can push branches to $2, and not to $main" || echo "$1 can read $2. That key can't push, so its work leaves by hand"
+}
 name() { [[ "${1:-}" =~ ^[a-z0-9][a-z0-9-]{0,30}$ ]] || die "a project name is lower-case letters, digits and dashes"; }
 
 case "${1:-}" in
@@ -129,6 +163,8 @@ case "${1:-}" in
       fi
       export LLAMACPP_API_KEY ENGINE_SERVER ENGINE_NODE3
       AGENT_PROJECT="$2" AGENT_REPO="$3" OPENCODE_PASSWORD="$(openssl rand -hex 24)" compose up --no-start --no-build
+      # A private repo can't be cloned without its key.
+      [ -z "${AGENT_ASK_KEY:-}" ] || (take_key "$kind-$2" "$3") || { "$D" rm -f "$kind-$2" "$kind-$2-proxy" >/dev/null; exit 1; }
     fi
     # Every start is checked, before anything runs.
     isolated "$2" || { "$D" stop "$kind-$2" "$kind-$2-proxy" >/dev/null || true; die "agent-net is not isolated ($net); not started"; }
@@ -149,6 +185,9 @@ case "${1:-}" in
     client=(opencode --server http://127.0.0.1:4096)
     [ $kind = agent ] || client=(tmux new-session -A -s claude -c /work claude)
     "$D" exec -it -e "AGENT_ATTACH=$id" "$kind-$2" "${client[@]}" {hold}>&- ;;
+  key)
+    name "${2:-}"; find_it "$2"; [ -n "$at" ] || die "$2 has no workspace${silent:+ (no answer from:$silent)}; make one first"
+    use "$at"; echo "$kind-$2 is on $at${copies:+; a copy on$copies needs its own key}"; take_key "$kind-$2" "$its_repo" ;;
   stop)   name "${2:-}"; "$D" stop "$kind-$2" "$kind-$2-proxy" ;;
   remove) name "${2:-}"; "$D" rm -f "$kind-$2" "$kind-$2-proxy" ;;
   status)
@@ -183,9 +222,9 @@ case "${1:-}" in
       [[ "$silent " != *" $at "* ]] || die "no answer from Docker on $at. If it is off, add --on <another machine>"
       [ -n "$url" ] || die "$p has no workspace yet${silent:+ (no answer from:$silent)}. Run this in its folder, or add its GitHub address"
       public_repo "$url"
-      # Without this a private repo's container would fail on its first start.
-      GIT_TERMINAL_PROMPT=0 timeout 20 git -c credential.helper= ls-remote -q "$url" HEAD >/dev/null 2>&1 ||
-        die "GitHub doesn't show $url without a sign-in; only public repos work so far"
+      GIT_TERMINAL_PROMPT=0 timeout 20 git -c credential.helper= ls-remote -q "$url" HEAD >/dev/null 2>&1 || {
+        echo "GitHub doesn't show $url without a sign-in, so this needs a key for it (docs/agent-containers.md, \"How work comes out\")"
+        export AGENT_ASK_KEY=1; }
       echo "Making a workspace for $url on $at${silent:+ (no answer from:$silent)}"
       if [ -n "$folder" ]; then
         n="$(git log --oneline --branches --not --remotes | wc -l)"; f="$(git status --porcelain | wc -l)"

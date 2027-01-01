@@ -21,7 +21,6 @@ if [ "$(git branch --show-current)" = agent/start ] && [ -z "$(git status --porc
   git merge -q --ff-only origin/HEAD && say="$(agent-behind)" || true
 fi
 echo "$say"   # once, after the move, so the log says how the checkout is now
-# Work leaves by hand until the owner makes a per-repo key (docs/agent-containers.md, "How work comes out").
-git remote set-url --push origin https://push-disabled.invalid/
+agent-key remote   # a push goes nowhere until the owner adds a key that may push
 [ $# -eq 0 ] || exec "$@"   # the Claude Code workspace (claude.dockerfile)
 exec opencode serve --hostname 127.0.0.1 --port 4096

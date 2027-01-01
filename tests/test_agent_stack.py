@@ -36,10 +36,24 @@ case "$1 $2" in
     AGENT_ATTACH=other sleep 30 >/dev/null 2>&1 & echo "OTHER $!" >> "$STUB_LOG"
     [ -z "$STUB_DROP" ] || kill -$STUB_DROP $PPID ;;
   "exec -i") shift 3; exec "$@" ;;
+  "run --rm") echo "KEY $(paste -sd,)" >> "$STUB_LOG"; [ -z "$STUB_OLD" ] ;;
   "exec agent-lfcbot"|"exec claude-lfcbot")
     [ "$3" != agent-behind ] || { echo "OCI runtime error"; echo "This checkout is behind."; exit; }
     shift 2; exec "$@" ;;
   "compose -f") echo "ENV key=$LLAMACPP_API_KEY pw=${#OPENCODE_PASSWORD} ssh=$AGENT_SSH_KEYS engines=$ENGINE_SERVER,$ENGINE_NODE3 limits=$AGENT_CPUS,$AGENT_MEMORY" >> "$STUB_LOG" ;;
+esac
+'''
+
+
+# GitHub as `agent.sh key` asks it. STUB_GITHUB: what the key may do, then main's rules, then who may skip them.
+CURL = '''#!/bin/bash
+echo "CURL $*" >> "$STUB_LOG"; read -r may rules skip <<<"$STUB_GITHUB"
+[ "$(cat)" = 'user = "x-access-token:github_pat_Good1"' ] || exit 22
+case "${@: -1}" in
+  *git-upload-pack) printf '0155abc HEAD\\0multi_ack symref=HEAD:refs/heads/trunk agent=x\\n' ;;
+  *git-receive-pack) [ "$may" = push ] && echo 200 || echo $may ;;
+  */rules/branches/trunk) for r in ${rules//,/ }; do echo "{\\"type\\": \\"$r\\", \\"ruleset_id\\": 7}"; done ;;
+  */rulesets/7) echo "{\\"current_user_can_bypass\\": \\"$skip\\"}" ;;
 esac
 '''
 
@@ -168,7 +182,8 @@ class Files(unittest.TestCase):
 
     def test_the_image_holds_the_settings(self):
         lines = read("server", "docker", "agent", "agent.dockerfile").splitlines()
-        for want in ("COPY --chmod=0644 opencode.jsonc /etc/agent/opencode.jsonc", "COPY --chmod=0755 --from=read-budget . /etc/agent/read-budget"):
+        for want in ("COPY --chmod=0755 agent-key.sh /usr/local/bin/agent-key", "COPY --chmod=0755 pre-push /etc/agent/hooks/pre-push",
+                     "COPY --chmod=0644 gitconfig /etc/gitconfig", "COPY --chmod=0644 opencode.jsonc /etc/agent/opencode.jsonc", "COPY --chmod=0755 --from=read-budget . /etc/agent/read-budget"):
             self.assertIn(want, lines)
         got = config("docker-compose.yml")["services"]["agent"]["build"]["additional_contexts"]["read-budget"]
         self.assertTrue(os.path.isfile(os.path.join(got, "index.js")), got)
@@ -184,7 +199,8 @@ class Entrypoint(unittest.TestCase):
         self.git("init", "-q", "-b", "main", "src", cwd=self.d)
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "one", cwd=self.d + "/src")
         behind = os.path.join(os.path.abspath(AGENT), "agent-behind.sh")
-        for name, body in (("opencode", 'echo "serve $*"'), ("sleep", ":"), ("agent-behind", f'exec bash "{behind}"')):
+        for name, body in (("opencode", 'echo "serve $*"'), ("sleep", ":"), ("agent-behind", f'exec bash "{behind}"'),
+                           ("agent-key", f'exec bash "{os.path.join(os.path.abspath(AGENT), "agent-key.sh")}" "$@"')):
             with open(os.path.join(self.d, name), "w") as f:
                 f.write("#!/bin/bash\n" + body + "\n")
             os.chmod(f.name, 0o755)
@@ -284,13 +300,56 @@ class Entrypoint(unittest.TestCase):
                          (0, ["GitHub didn't answer just now. As of the last fetch: This checkout has everything on origin/main.",
                               "serve serve --hostname 127.0.0.1 --port 4096"]))
 
+    def key(self, *args, text=None, **env):
+        env = {**os.environ, "STATE": self.d + "/state", "WORK": self.d + "/work", **env}
+        return subprocess.run(["bash", os.path.join(AGENT, "agent-key.sh"), *args], env=env, input=text, capture_output=True, text=True, check=True).stdout
+
+    def test_only_a_key_that_may_push_opens_the_way_out(self):
+        self.start()
+        for text, to in (("github_pat_a\nread\n", "https://push-disabled.invalid/"), ("github_pat_b\npush\n", "file://" + self.d + "/src")):
+            self.key("set", text=text)
+            self.assertEqual(os.stat(self.d + "/state/.github-key").st_mode & 0o777, 0o600)
+            self.key("remote")
+            self.assertEqual(self.git("remote", "get-url", "--push", "origin"), to)
+            self.assertEqual(self.start().returncode, 0)   # and a restart keeps it
+            self.assertEqual(self.git("remote", "get-url", "--push", "origin"), to)
+
+    def test_git_signs_in_to_github_and_nowhere_else(self):
+        config = self.d + "/gitconfig"
+        with open(config, "w") as f:
+            f.write(read("server", "docker", "agent", "gitconfig").replace("/usr/local/bin/agent-key", self.d + "/agent-key"))
+        env = dict(os.environ, GIT_CONFIG_SYSTEM=config, GIT_CONFIG_GLOBAL="/dev/null", GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true", STATE=self.d + "/state")
+        self.key("set", text="github_pat_a\nread\n")
+        for host, want in (("github.com", ["username=x-access-token", "password=github_pat_a"]), ("example.com", [])):
+            r = subprocess.run(["git", "credential", "fill"], env=env, input=f"protocol=https\nhost={host}\n\n", capture_output=True, text=True, cwd=self.d)
+            self.assertEqual([l for l in r.stdout.splitlines() if l[9:] and l.startswith(("username", "password"))], want)
+        # The Claude workspace has no /state volume.
+        self.key("set", text="github_pat_c\nread\n", STATE=self.d + "/none", HOME=self.d)
+        self.assertEqual(read(self.d, ".github-key"), "github_pat_c\nread\n")
+
+    def test_a_slip_is_not_pushed(self):
+        self.start()
+        self.key("set", text="github_pat_b\npush\n")
+        self.key("remote")
+        self.git("config", "core.hooksPath", self.d + "/hooks")
+        os.mkdir(self.d + "/hooks")
+        os.symlink(os.path.join(os.path.abspath(AGENT), "pre-push"), self.d + "/hooks/pre-push")
+        self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "mine")
+        self.git("push", "-q", "origin", "HEAD:refs/heads/feat/x")
+        self.git("tag", "v9")
+        refs = self.git("for-each-ref", cwd=self.d + "/src")
+        for to, why in (("HEAD:main", "pull request"), ("v9", "only branches"), ("agent/start", "a branch with a name"), (":feat/x", "deleting"), ("HEAD:refs/heads/y HEAD:main", "pull request")):
+            r = subprocess.run(["git", "push", "origin", *to.split()], cwd=self.d + "/work", capture_output=True, text=True)
+            self.assertIn(why, r.stderr)
+            self.assertEqual((r.returncode, self.git("for-each-ref", cwd=self.d + "/src")), (1, refs), to)
+
     def test_ipv6_stops_it(self):
         r = self.start("1 01 80 10 80 lo\nfe80 02 40 20 80 eth0\n")
         self.assertEqual((r.returncode, r.stdout, os.listdir(self.d + "/work")), (1, "", []))
 
 
 class AgentScript(unittest.TestCase):
-    def run_agent(self, *args, running="", exists="", net="true isolated false [invalid IP]", state="0 healthy", drop="", keys="", me="server", down="", pub="", wsl="3.0.3.0", error="", found="", image="", cwd=None, key=""):
+    def run_agent(self, *args, running="", exists="", net="true isolated false [invalid IP]", state="0 healthy", drop="", keys="", me="server", down="", pub="", wsl="3.0.3.0", error="", found="", image="", cwd=None, key="", typed="", github="", old=""):
         with tempfile.TemporaryDirectory() as d:
             stub, log = os.path.join(d, "docker"), os.path.join(d, "log")
             with open(stub, "w") as f:
@@ -301,18 +360,18 @@ class AgentScript(unittest.TestCase):
             with open(os.path.join(d, ".ssh", "authorized_keys"), "w") as f:
                 f.write(keys)
             for path, text in ((".ssh/id.pub", pub), (".config/opencode/.secrets/llamacpp-api-key", "deskkey"),
-                               ("wsl.exe", f"#!/bin/bash\nprintf 'WSL-Version: {wsl}\\r\\nKernel: 6.18.9\\r\\n' | iconv -t UTF-16LE\n"),
+                               ("curl", CURL), ("wsl.exe", f"#!/bin/bash\nprintf 'WSL-Version: {wsl}\\r\\nKernel: 6.18.9\\r\\n' | iconv -t UTF-16LE\n"),
                                ("ssh", '#!/bin/bash\n[ "$2" != wsl ] || exec wsl.exe\n'
                                        '[ "$2" = server ] && echo "hostname 192.0.2.1" || echo "hostname $2"\n' + f'printf "{key}"\n')):
                 os.makedirs(os.path.dirname(os.path.join(d, path)), exist_ok=True)
                 with open(os.path.join(d, path), "w") as f:
                     f.write(text)
-            for tool in ("ssh", "wsl.exe"):
+            for tool in ("ssh", "wsl.exe", "curl"):
                 os.chmod(os.path.join(d, tool), 0o755)
             env = dict(os.environ, DOCKER=stub, HOME=d, STUB_LOG=log, STUB_RUNNING=running, STUB_EXISTS=exists,
-                       STUB_NET=net, STUB_STATE=state, STUB_DROP=drop, STUB_DOWN=down, STUB_ERROR=error, AGENT_HERE=me, STUB_FOUND=found, STUB_NO_IMAGE=image,
+                       STUB_NET=net, STUB_STATE=state, STUB_DROP=drop, STUB_DOWN=down, STUB_ERROR=error, AGENT_HERE=me, STUB_FOUND=found, STUB_NO_IMAGE=image, STUB_GITHUB=github, STUB_OLD=old,
                        PATH=d + ":" + os.environ["PATH"], LLAMACPP_API_KEY="sekret" if me == "server" else "")
-            r = subprocess.run(["bash", os.path.join(ROOT, "server", "scripts", "agent.sh"), *args], env=env, cwd=cwd, capture_output=True, text=True)
+            r = subprocess.run(["bash", os.path.join(ROOT, "server", "scripts", "agent.sh"), *args], env=env, cwd=cwd, input=typed, capture_output=True, text=True)
             with open(log) as f:
                 log = f.read().splitlines()
             for l in log:   # the guard works on after the script has gone
@@ -517,7 +576,7 @@ class Open(AgentScript):
     def test_nothing_starts_when_it_cannot_work(self):
         other = "server false https://github.com/Owner/lfcbot"
         for args, kw, why in ((("lfcbot",), {}, "has no workspace yet"), ((), {}, "name a project"),
-                              (("x", "https://github.com/Owner/private"), {}, "only public repos"), (("x", "https://example.com/a/b"), {}, "the repo is"),
+                              (("x", "https://example.com/a/b"), {}, "the repo is"),
                               ((), {"folder": True, "found": other}, "is for https://github.com/Owner/lfcbot"), (("status", "--on"), {}, "--on takes"),
                               ((), {"folder": True, "image": "agent:1"}, "run 'agent build --on server' first"), (("claude",), {"folder": True, "image": "claude-agent:1"}, "run 'agent claude build --on server' first"),
                               ((), {"folder": True, "down": "ssh://server"}, "no answer from Docker on server"),
@@ -528,6 +587,43 @@ class Open(AgentScript):
         self.assertEqual(self.opened("--help")[0], 2)
         self.assertIn("agent.sh status", self.err)
         self.assertIn("agent.sh ... --on", self.err)
+
+    RULES = "deletion,non_fast_forward,pull_request"
+
+    def test_a_key_is_checked_and_reaches_only_the_workspace(self):
+        found = f"server true {self.REPO}"
+        for kind, before in (("agent", ()), ("claude", ("claude",))):
+            for github, may, said in ((f"push {self.RULES} never", "push", "can push branches to"), ("403", "read", "by hand")):
+                rc, _, hosts = self.opened(*before, "key", "lfcbot", found=found, typed="github_pat_Good1\r\n", github=github)
+                self.assertEqual((rc, hosts), (0, ["local", "ssh://node3", "ssh://server"]), self.err)
+                self.assertIn(f"KEY github_pat_Good1,{may}", self.log)
+                self.assertIn(said, self.out)
+                run = next(l for l in self.log if l.startswith("run"))
+                self.assertRegex(run, rf"^run --rm -i --network none --read-only --volumes-from {kind}-lfcbot ")
+                self.assertNotIn("github_pat", self.out + self.err + "".join(l for l in self.log if not l.startswith("KEY")))
+
+    def test_a_key_that_could_change_main_is_refused(self):
+        found, good = f"server true {self.REPO}", "github_pat_Good1\n"
+        for typed, github, why in ((good, "push deletion,non_fast_forward never", 'no "pull_request" rule'), (good, "push", "rule"),
+                                   (good, f"push {self.RULES} always", "bypass list"), (good, f"push {self.RULES} exempt", "bypass list"),
+                                   (good, f"push {self.RULES}", "bypass list"), (good, "500", "didn't say"),
+                                   ("github_pat_Bad\n", "403", "doesn't show"), ("ghp_classic\n", "403", "fine-grained"), ("", "403", "fine-grained")):
+            rc, _, _ = self.opened("key", "lfcbot", found=found, typed=typed, github=github)
+            self.assertEqual((rc, [l for l in self.log if l.startswith(("run", "KEY"))]), (1, []), github)
+            self.assertIn(why, self.err)
+        self.assertEqual(self.opened("key", "lfcbot", typed=good, github="403")[0], 1)   # no workspace
+        self.assertEqual(self.opened("key", "lfcbot", found=found, typed=good, github="403", old="1")[0], 1)
+        self.assertIn("from before keys", self.err)
+
+    def test_a_private_repo_asks_for_its_key_before_the_first_start(self):
+        args = ("x", "https://github.com/Owner/private")
+        rc, screens, _ = self.opened(*args, typed="github_pat_Good1\n", github="403")
+        self.assertEqual((rc, screens), (0, ["agent-x"]), self.err)
+        order = [l.split()[0] for l in self.log if l.startswith(("compose", "KEY", "start"))]
+        self.assertEqual(order, ["compose", "KEY", "start"])
+        rc, screens, _ = self.opened(*args, typed="\n", github="403")
+        self.assertEqual((rc, screens, [l for l in self.log if l.startswith("start")]), (1, [], []))
+        self.assertIn("rm -f agent-x agent-x-proxy", self.log)
 
     def test_the_ssh_entry_for_the_claude_app(self):
         entry = "Host claude-lfcbot\n  User attempt\n  ProxyCommand {}docker exec -i claude-lfcbot /usr/sbin/sshd -i\n  ConnectTimeout 120\n"
