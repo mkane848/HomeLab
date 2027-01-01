@@ -10,6 +10,7 @@ restart: [`docs/roadmap.md`](../docs/roadmap.md) → "Ollama removed (2026-11-21
 |---|---|
 | [`llamacpp/models.ini`](llamacpp/models.ini) | the router preset: `qwen3:8b` (same weights and sampling as the server's seat) and, since 2026-11-03, `qwen3.6:35b-a3b-coding` as a second agent seat loaded on demand (below) |
 | [`scripts/start-llama-server.ps1`](scripts/start-llama-server.ps1) | registers the scheduled task `HomeLab-llamacpp` (starts at boot) and starts it; `-Lan` to listen on the LAN, `-Stop` to remove it |
+| [`scripts/agent-yield.ps1`](scripts/agent-yield.ps1) | stops the coding agents' workspaces while a game or a render runs ("Hosting agent workspaces", below); `-Install`, `-Remove` |
 
 ## Install
 
@@ -57,6 +58,63 @@ New-NetFirewallRule -DisplayName "llama-server 8090 (LAN)" -Direction Inbound -P
 
 then `pwsh -File node3\scripts\start-llama-server.ps1 -Lan`. `profiles/dev-node3.sh` already points
 `LLAMACPP_NODE3_BASE_URL` at `http://<NODE3_IP>:8090/v1`.
+
+## Hosting agent workspaces (written 2026-12-30; nothing installed yet)
+
+Step 3 of [`docs/agent-containers.md`](../docs/agent-containers.md). Steps 1 to 5 are the owner's, at the machine, signed
+in to the Windows account that will run Docker. Each ends with a check; stop at one that fails. "Admin" is PowerShell 7
+opened with "Run as administrator".
+
+**What it costs the games.** WSL needs Windows' Virtual Machine Platform, one of two features
+[Microsoft tells gamers they can turn off](https://www.tomshardware.com/news/microsoft-windows-11-gaming-boost-tips) for
+speed. That article guesses 5 to 10% for the two together, from tests at Windows 11's launch; nothing was measured here. So
+note one game's frame rate before step 1 and look again after step 3. To undo it: "Turn Windows features on or off", untick
+Virtual Machine Platform, restart.
+
+1. **Drive encryption first.** Admin: `manage-bde -status C:`. If it says "Protection On", have the recovery key at hand
+   (it is in the Microsoft account), then run `manage-bde -protectors -disable C: -RebootCount 1`, which pauses it for one
+   restart. A firmware change [can make Windows ask for that key](https://learn.microsoft.com/en-us/previous-versions/windows/it-pro/windows-server-2012-R2-and-2012/dn383583(v=ws.11)).
+   **Check:** the status says "Protection Off".
+2. **Virtualization.** The board is an ASUS TUF GAMING X570-PLUS (WI-FI), firmware 5003 (read 2026-11-06). Restart and tap
+   Delete. If the simple screen opens, F7 switches to Advanced Mode. Then **Advanced → CPU Configuration → SVM Mode →
+   Enabled**, and F10 to save ([ASUS, AMD platform](https://www.asus.com/support/faq/1045141/)). Change nothing else.
+   **Check:** Task Manager → Performance → CPU says "Virtualization: Enabled".
+3. **WSL,** without a Linux distribution. Admin: `wsl --install --no-distribution`, then restart. **Check:**
+   `wsl --version` says 3.0.3 or later (CVE-2026-112917); if not, `wsl --update`.
+4. **The memory cap,** before Docker first starts. Without it WSL may take
+   [half of the PC's memory and every CPU thread](https://learn.microsoft.com/en-us/windows/wsl/wsl-config):
+
+   ```powershell
+   Set-Content "$env:USERPROFILE\.wslconfig" "[wsl2]`nmemory=8GB`nprocessors=8`ngpuSupport=false"
+   ```
+
+   A workspace is limited to 6 GB and 4 CPUs, and no container here uses the GPU. **Check:** in step 5.
+5. **Docker Desktop,** from [Docker's page](https://docs.docker.com/desktop/setup/install/windows-install/): the per-user
+   install, with WSL 2. Accepting its terms is the owner's. Leave "Start Docker Desktop when you sign in" off for now.
+   **Check:** `docker run --rm hello-world` prints its greeting, and `docker info --format "{{.MemTotal}}"` is a little
+   above 8,000,000,000, not 16,000,000,000.
+6. **From the desktop** (an agent can do this): `ssh -o BatchMode=yes node3 docker version` and
+   `ssh -o BatchMode=yes node3 wsl --version` both answer. If one is "not recognized", restart node3: its ssh service
+   may still have the `PATH` from before the install.
+7. **The watcher** (below), then the first workspace: `agent.sh --on node3 build`, then `up`. Each waits for the owner's yes.
+
+**Making way.** Games, renders and the family win over an agent:
+
+| When | What happens |
+|---|---|
+| A Steam game, Guild Wars 2 or `ffmpeg` runs, or another Windows account is signed in | `agent-yield.ps1` stops every workspace within about 15 s, and again if one is started meanwhile. Checkout and sessions are kept; the turn in progress is lost |
+| It ends | Nothing starts by itself. `agent <project>` opens the workspace again |
+| node3's own `qwen3.6` seat is loaded | Both run: about 15.6 GB for the seat and at most 8 GB for WSL, of 32 GB (arithmetic, not measured) |
+| A test window or a benchmark | Stop the workspace by hand first, as on the server |
+
+- **Install the watcher** at the machine, in admin: `pwsh -File node3\scripts\agent-yield.ps1 -Install`. It runs while that
+  account is signed in, which is also the only time Docker Desktop runs.
+- **A game outside Steam** is seen only by its process name. Add it: `-Install -GameProcesses "Gw2-64,Gw2,<name>"`.
+- **Only the workspaces stop, not Docker.** Its virtual machine stays, and
+  [Docker's Resource Saver doesn't shrink it on WSL](https://docs.docker.com/desktop/use-desktop/resource-saver/). On the first
+  try, read what `vmmemWSL` holds in Task Manager a few minutes after a stop. If that is more than about 2 GB, have the
+  watcher run `docker desktop stop` as well.
+- **Not tried on Windows yet:** the scheduled task, a real game, and Docker over ssh to this machine.
 
 ## Measured (2026-10-31, `qwen3:8b`)
 
