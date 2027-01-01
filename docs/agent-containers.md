@@ -291,8 +291,8 @@ owner's yes.
 | # | Step | What it gives | Who |
 |---|---|---|---|
 | 0 | **Done 2026-12-28:** the server test, both workspaces on the server, the first trial | LFCbot in a container | |
-| 1 | **Any host.** Settings in the images; `agent.sh --on <machine>`; limits per machine; `status` for all three. **Built 2026-12-29 and tried on the desktop.** Checkouts that say when they are behind main: built the same day, not tried on the machines | Goal 1 for the server and the desktop | agent |
-| 2 | **One command on the desktop:** an `agent` PowerShell command that opens a project's OpenCode in its container, and prints the ssh entry for the Claude app. **Built 2026-12-29, not tried on the desktop** | Goal 2 | agent |
+| 1 | **Any host.** Settings in the images; `agent.sh --on <machine>`; limits per machine; `status` for all three. **Built 2026-12-29 and tried on the desktop.** Checkouts that say when they are behind main: built the same day, tried on the desktop | Goal 1 for the server and the desktop | agent |
+| 2 | **One command on the desktop:** an `agent` PowerShell command that opens a project's OpenCode in its container, and prints the ssh entry for the Claude app. **Built 2026-12-29 and tried on the desktop** | Goal 2 | agent |
 | 3 | **node3 joins.** Virtualization on in its firmware, at the machine, then Docker Desktop with WSL 3.0.3 or later; then a watcher that stops its workspaces when a game or a render starts (`Get-RunningGame` in `run-window.ps1` detects games) | Goal 1 for node3 | owner: firmware and Docker; agent |
 | 4 | **Pushes and private repos:** `agent key <project>`. **Built 2026-12-30, not tried against GitHub** | Real work comes out; changing machine works | agent; the owner makes each key and LFCbot's rule |
 | 5 | **More Claude sessions:** Python, the local model, and Remote Control started by the workspace | Goal 3 | agent; the owner signs in once |
@@ -327,10 +327,15 @@ chance to. Now each `attach` holds a second connection to a guard in the contain
 other, when the connection ends. The agent's work is in the server process and goes on. Tried on Linux by killing the window's
 processes, and by killing only its ssh connections. On the desktop (2026-12-29) closing a console window, a Claude app tab and
 a Windows Terminal window each ended its screen within about 2 seconds, a second window stayed usable, and an idle one was
-still working after 16 minutes. A connection that dies without closing is noticed only when sshd gives up on it. Still open:
+still working after 16 minutes. A connection that dies without closing is noticed only when sshd gives up on it.
 
-- **`agent` on the desktop.** Tried with PowerShell 7.4 on Linux and real Docker: a bare `agent` in LFCbot's folder made the
-  workspace and opened OpenCode, and `agent lfcbot` opened it again after a stop.
+**`agent` on the desktop** (2026-12-30, PowerShell 7 in Windows Terminal). In LFCbot's folder it remade the workspace on the
+desktop, brought its untouched checkout to main, and opened OpenCode, which answered. By name, from another folder, it found the
+running one and named the copy on the server. Asked for the server, where the Claude workspace runs, it refused in 2.6 seconds
+and changed nothing there. Still open:
+
+- **`agent` opening a workspace on the server from the desktop,** and one with Docker Desktop closed.
+
 - **More of the Claude app.** On the server (2026-12-28) the workspace passed its isolation checks and LFCbot's 1,068 tests
   ran in 82 s. On 2026-12-29 the owner's app connected and answered a question about `/work`, so its install and
   sign-in work through the proxy. Not shown yet: an edit, the tests, or a session that outlives the app.
