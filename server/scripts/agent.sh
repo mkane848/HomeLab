@@ -7,10 +7,12 @@
 #   agent.sh up <project> <repo-url>  create or start it; clones the public repo on the first start
 #   agent.sh attach <project>         open its OpenCode (from elsewhere: ssh -t server HomeLab/server/scripts/agent.sh attach <project>)
 #   agent.sh key <project>            give it a GitHub key you made for its repo; it asks for the key (docs, "How work comes out")
+#   agent.sh copy <project> <path>    copy what git leaves out (a data folder) from this folder into its checkout; never a .env
 #   agent.sh stop <project>           stop it; the checkout and the sessions stay in their volumes
 #   agent.sh remove <project>         remove its containers, not its volumes: after `build`, the next `up` has changed settings
 #   agent.sh status                   every agent container, on all three machines
 #   agent.sh claude ...               the same for the Claude Code workspace; attach opens its terminal
+#   agent.sh claude --model ...       when this makes a workspace, let its scripts use the fleet's models too
 #   agent.sh claude ssh <project>     print the entry that lets the Claude app on the desktop open it
 #   agent.sh ... --on <machine>       any of these on server, desktop or node3, through Docker over ssh. Without it: here
 #
@@ -27,8 +29,9 @@ die() { echo "agent.sh: $*" >&2; exit 1; }
 if [ "$(uname -s)" = Linux ] && [ -z "${WSL_DISTRO_NAME:-}" ]; then me=server; else me=desktop; fi
 me="${AGENT_HERE:-$me}"; on="$me"; machines=(server desktop node3)
 use() { if [ "$1" = "$me" ]; then unset DOCKER_HOST; else export DOCKER_HOST="ssh://$1"; fi; }
-args=()
+args=(); model=""
 while [ $# -gt 0 ]; do
+  if [ "$1" = --model ]; then model=1; shift; continue; fi
   if [ "$1" != --on ]; then args+=("$1"); shift; continue; fi
   on="${2:-}"; [[ "$on" =~ ^(server|desktop|node3)$ ]] || die "--on takes one of: server desktop node3"
   machines=("$on"); shift 2
@@ -58,11 +61,12 @@ wsl_is_safe() {
 }
 kind=agent; files=(-f "$repo/server/docker/agent/docker-compose.yml")
 if [ "${1:-}" = claude ]; then kind=claude; shift; fi
+[ $kind = claude ] || [ -z "$model" ] || die "--model is for a Claude workspace; OpenCode has the models already"
 compose() {
   [ $kind = agent ] || files+=(-f "$repo/server/docker/agent/docker-compose.claude.yml")
   "$D" compose "${files[@]}" "$@"
 }
-usage() { sed -n '4,15p' "$0" >&2; exit 2; }
+usage() { sed -n '4,17p' "$0" >&2; exit 2; }
 # Without isolated mode the agent reaches its host's own ports. Docker 29 prints a missing gateway as "invalid IP"
 # (Go's text for an empty address). Anything else is refused, an older Docker that ignored the mode included.
 isolated() {
@@ -147,12 +151,16 @@ case "${1:-}" in
     if ! "$D" container inspect "$kind-$2" >/dev/null 2>&1; then
       [ -n "${3:-}" ] || die "$2 has no workspace on $on yet, so it needs its repo's address"
       "$D" image inspect "${kind/claude/claude-agent}:1" >/dev/null 2>&1 || die "$on has no image for it yet: run 'agent $([ $kind = agent ] || echo "claude ")build --on $on' first"
-      if [ $kind = claude ]; then   # no engine and no key for one
+      if [ $kind = claude ]; then
         # Who may ssh into the workspace: from the server, whoever may ssh to it as this user; from the desktop, its own keys.
         if [ "$me" = server ]; then keys=(~/.ssh/authorized_keys); else keys=(~/.ssh/*.pub); fi
         AGENT_SSH_KEYS="$(cat "${keys[@]}" 2>/dev/null)" || true
         [ -n "$AGENT_SSH_KEYS" ] || die "no public key in ${keys[*]} to let the desktop in"
-        export AGENT_SSH_KEYS; LLAMACPP_API_KEY=unused ENGINE_SERVER=unused ENGINE_NODE3=unused
+        export AGENT_SSH_KEYS
+      fi
+      # A Claude workspace gets a model engine only when asked: no address for its proxy otherwise, and no key.
+      export AGENT_MODEL_KEY=""
+      if [ $kind = claude ] && [ -z "$model" ]; then LLAMACPP_API_KEY=unused ENGINE_SERVER=127.0.0.1 ENGINE_NODE3=127.0.0.1
       else
         # The desktop keeps the fleet key where OpenCode reads it (docs/engine-api-keys.md).
         [ "$me" = server ] || export LLAMACPP_API_KEY_FILE="${LLAMACPP_API_KEY_FILE:-$HOME/.config/opencode/.secrets/llamacpp-api-key}"
@@ -160,11 +168,14 @@ case "${1:-}" in
         . "$here/llamacpp-auth.sh"
         LLAMACPP_API_KEY="$(llamacpp_api_key)"
         ENGINE_SERVER="$(engine server)"; ENGINE_NODE3="$(engine node3)"
+        [ $kind = agent ] || AGENT_MODEL_KEY="$LLAMACPP_API_KEY"
       fi
       export LLAMACPP_API_KEY ENGINE_SERVER ENGINE_NODE3
       AGENT_PROJECT="$2" AGENT_REPO="$3" OPENCODE_PASSWORD="$(openssl rand -hex 24)" compose up --no-start --no-build
       # A private repo can't be cloned without its key.
       [ -z "${AGENT_ASK_KEY:-}" ] || (take_key "$kind-$2" "$3") || { "$D" rm -f "$kind-$2" "$kind-$2-proxy" >/dev/null; exit 1; }
+    elif [ -n "$model" ] && ! grep -q 'LLAMACPP_API_KEY=[^] ]' <<<"$("$D" container inspect -f '{{println .Config.Env}}' "$kind-$2")"; then
+      die "$kind-$2 was made without the models. Run 'agent claude remove $2' first: its files and sign-in stay"
     fi
     # Every start is checked, before anything runs.
     isolated "$2" || { "$D" stop "$kind-$2" "$kind-$2-proxy" >/dev/null || true; die "agent-net is not isolated ($net); not started"; }
@@ -188,6 +199,15 @@ case "${1:-}" in
   key)
     name "${2:-}"; find_it "$2"; [ -n "$at" ] || die "$2 has no workspace${silent:+ (no answer from:$silent)}; make one first"
     use "$at"; echo "$kind-$2 is on $at${copies:+; a copy on$copies needs its own key}"; take_key "$kind-$2" "$its_repo" ;;
+  copy)
+    name "${2:-}"; what="${3:-}"; what="${what%/}"
+    [[ "$what" != /* && "$what" != *[:\\]* && "/$what/" != */../* && "/$what/" != */.git/* ]] && [ "${what:-.}" != . ] && [ -e "$what" ] ||
+      die "name a file or folder inside this one, such as data"
+    find_it "$2"; [ -n "$at" ] || die "$2 has no workspace${silent:+ (no answer from:$silent)}; make one first"
+    use "$at"; echo "Copying $what ($(du -sh -- "$what" | cut -f1)) to $kind-$2 on $at. A file it already has stays as it is; .env files are left out"
+    # Through the volumes, so it works on a stopped workspace too, as the workspace's own user.
+    tar -cf - --exclude=.git --exclude=.env --exclude='.env.*' --exclude='*.env' -- "$what" | "$D" run --rm -i --network none --read-only \
+      --volumes-from "$kind-$2" --entrypoint tar "$("$D" container inspect -f '{{.Image}}' "$kind-$2")" -C /work --skip-old-files -xf - ;;
   stop)   name "${2:-}"; "$D" stop "$kind-$2" "$kind-$2-proxy" ;;
   remove) name "${2:-}"; "$D" rm -f "$kind-$2" "$kind-$2-proxy" ;;
   status)

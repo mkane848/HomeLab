@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **server: a Claude workspace can hold a Python project that uses the local model (2027-01-01; not deployed, not tried on the machines).** For
+  PublicMenace. `uv` and Python 3.12 are in the agent image, and PyPI is on both proxies' lists. `agent claude --model` gives a new
+  workspace the engines and the fleet key; without it a Claude workspace has neither, as before. `agent claude copy <project> data`
+  puts in a folder that git leaves out, and never a `.env`. An existing workspace needs `build`, `remove`, `up` for Python.
 - **server: `agent key <project>` gives a workspace a GitHub key for its repo (2026-12-30; not deployed, not tried against GitHub).** The owner
   makes the token and pastes it in the terminal; it goes into that workspace's volume and nowhere else. A key that can push is
   taken only when `main` needs a PR and the owner can't skip that. A private repo asks for its read-only key before the first

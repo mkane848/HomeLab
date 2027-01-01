@@ -99,10 +99,10 @@ It reuses these parts of [container-runs.md](container-runs.md), step 1 of which
 
 | Part | Reused | Changed for everyday work |
 |---|---|---|
-| Image | `desktop/docker/attempt/attempt.dockerfile`: `dev-base:1`, OpenCode 2.5.1, ripgrep, corepack, uid 1001 | none for Node projects |
+| Image | `desktop/docker/attempt/attempt.dockerfile`: `dev-base:1`, OpenCode 2.5.1, ripgrep, corepack, uid 1001 | none for Node projects; `uv` and Python 3.12 for Python ones |
 | Limits | `--memory`, `--cpus`, `--pids-limit 1024`, `--cap-drop ALL`, `no-new-privileges`, read-only root | 4 GB, 2 CPUs and `--cpu-shares 2`, as tested |
 | Checkout | a Docker volume | kept between sessions, with a normal branch and remote |
-| Network | an internal network whose only exit is the squid proxy | also `isolated` (below); one allowlist: the engine, the npm registry, `nodejs.org`, `github.com` |
+| Network | an internal network whose only exit is the squid proxy | also `isolated` (below); one allowlist: the engine, the npm registry, PyPI, `nodejs.org`, `github.com` |
 | Lifetime | labels, for clean-up | long-lived, so OpenCode's data folder is a volume too |
 
 OpenCode documents this shape: `opencode serve` in a container, with the data folder mounted so that sessions survive
@@ -182,8 +182,8 @@ agent status                # what runs where; agent stop lfcbot, agent --help
 ## Claude Code
 
 The second agent gets a workspace of its own, `claude-<project>`: the same network, limits and hardening, with its own
-checkout (`/work`) and home volume, and Anthropic's hosts on the proxy's allowlist in place of the engine. It holds no
-engine key. `agent.sh claude build`, `up`, `attach`, `stop` and `remove` run it. Files: `docker-compose.claude.yml`,
+checkout (`/work`) and home volume, and Anthropic's hosts on the proxy's allowlist. It has no engine and no engine key unless it
+is made with `--model` (below). `agent.sh claude build`, `up`, `attach`, `stop` and `remove` run it. Files: `docker-compose.claude.yml`,
 `claude.dockerfile`, `squid-claude.conf`, `sshd_config` and `claude-workspace.sh` in `server/docker/agent/`.
 
 **From the desktop: the Claude app.** Its Code tab can run a session on another machine over ssh, and Anthropic documents a
@@ -220,6 +220,23 @@ terminal. It needs the owner's own claude.ai sign-in, once; the home volume keep
 `claude setup-token` token can't start it, a stopped server's sessions can be brought back for about four hours, and a
 network outage of about 10 minutes ends it.
 
+**A Python project, or one whose scripts use the local model.** PublicMenace is the first (chosen 2026-12-30). In its folder:
+
+```powershell
+agent claude --model                       # makes the workspace; a private repo asks for its key
+agent claude copy publicmenace data        # once, with the app closed
+```
+
+- **Python:** `uv sync` and `uv run` work as on the desktop. Python 3.12 is in the image. A project that needs another version needs
+  another image, because the workspace can't download one.
+- **The model:** `--model` gives the workspace the engines' addresses, port 8090 and `/v1/` only, and the fleet key in
+  `LLAMACPP_API_KEY`. Each session is told the address and the model's name, and to ask before a long run, since the household's
+  chat shares the GPU. It counts only when the workspace is made. LFCbot's gets neither.
+- **Files git leaves out:** `copy` puts a folder in the checkout and never replaces a file there. It skips every `.env`. From then
+  on there are two copies, and the one in the workspace is where the work goes on. Nothing copies it back, or backs it up, yet.
+- **What PublicMenace still needs the desktop for:** reading scanned pages (`pm ocr` uses ssh to node3's GPU), and fetching new
+  records, because the council's and the state's sites are not on the proxy's allowlist.
+
 **What it costs:**
 
 - **The sign-in is in the container.** Anthropic warns that someone who takes over the remote machine can act as the owner in
@@ -239,8 +256,8 @@ From a look at the desktop's Claude sessions of the last ten days (2026-12-29):
 | Public Node repos | **Now**, on the server | The app connected (above) |
 | Work that ends in a push or a PR | Step 4 | The repo's key |
 | Private repos | Step 4 | A key to clone with, and a one-time copy of data files that aren't in git |
-| Python projects | Step 5 | PyPI on the proxy's allowlist. Python 3.11 and the build tools are in the image |
-| Sessions that call a local model | Step 5 | The engine on the Claude proxy's allowlist, and the fleet key. Today they reach it over ssh to the server |
+| Python projects | Step 5, built | `uv` and Python 3.12 in the image, PyPI on the allowlist |
+| Sessions that call a local model | Step 5, built | `agent claude --model`. Today they reach it over ssh to the server |
 | Sessions started from the phone | Step 5 | Remote Control's server mode in the workspace, and the owner's sign-in there, once. Today the desktop answers them |
 | Video clips | Not yet | The footage is on the desktop's drives and the text reader uses node3's GPU. Needs a design of its own |
 | Running the fleet (ssh to the machines, installs) | No | A container that holds those keys controls every machine, so it protects nothing |
@@ -295,7 +312,7 @@ owner's yes.
 | 2 | **One command on the desktop:** an `agent` PowerShell command that opens a project's OpenCode in its container, and prints the ssh entry for the Claude app. **Built 2026-12-29 and tried on the desktop** | Goal 2 | agent |
 | 3 | **node3 joins.** Virtualization on in its firmware, at the machine, then Docker Desktop with WSL 3.0.3 or later; then a watcher that stops its workspaces when a game or a render starts (`Get-RunningGame` in `run-window.ps1` detects games) | Goal 1 for node3 | owner: firmware and Docker; agent |
 | 4 | **Pushes and private repos:** `agent key <project>`. **Built 2026-12-30, not tried against GitHub** | Real work comes out; changing machine works | agent; the owner makes each key and LFCbot's rule |
-| 5 | **More Claude sessions:** Python, the local model, and Remote Control started by the workspace | Goal 3 | agent; the owner signs in once |
+| 5 | **More Claude sessions**, PublicMenace first: Python, the local model and a data folder (**built 2027-01-01, not tried on the machines**), then Remote Control started by the workspace | Goal 3 | agent; the owner signs in once |
 | 6 | **Several at once.** Measure two workspaces beside `qwen3.6`, then lift the limit of one and pick a free machine automatically | Flexible use of the fleet | agent |
 | 7 | **Video:** a design, once 1 to 5 are in use | | agent and owner |
 
@@ -342,6 +359,10 @@ and changed nothing there. Still open:
 - **A key, against GitHub.** Tried 2026-12-30 on real Docker with a stand-in for github.com, and a stand-in for the proxy with the same
   list: a read-only, a wrong and a pushing key, a pushed branch, a refused `main`, and a private repo's first clone. GitHub's own
   answers to a token (what `agent key` reads) and its refusal of a workflow file are from its docs. An expired key shows as "GitHub didn't answer".
+- **Python and the model, on the real machines.** Tried 2027-01-01 on real Docker with the real squid and a stand-in engine: PublicMenace's
+  217 tests and its frontend's checks passed inside, `/v1/` answered with the key, and the engine's other paths, another port,
+  `example.com`, and the engine in a workspace made without `--model` did not. The Claude image's ssh server, a private
+  repo's clone and `copy` from Git Bash were not part of it.
 - What an OpenCode server uses by itself, beside the tools. The test's container ran the tools only.
 - Two agents at once, and an agent beside the household chat.
 - **`agent.sh --on`, on the real machines.** Tried 2026-12-29 with a container without Docker standing in for the desktop, on

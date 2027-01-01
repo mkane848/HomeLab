@@ -4,7 +4,6 @@ name: claude-${AGENT_PROJECT:?use server/scripts/agent.sh}
 services:
   proxy:
     container_name: claude-${AGENT_PROJECT}-proxy
-    extra_hosts: !reset []   # no engine: Claude's model is at Anthropic
     build: !override
       context: .
       dockerfile_inline: |
@@ -17,7 +16,7 @@ services:
     image: claude-agent:1
     container_name: claude-${AGENT_PROJECT}
     environment:
-      LLAMACPP_API_KEY: !reset null
+      LLAMACPP_API_KEY: ${AGENT_MODEL_KEY-}   # empty, unless the workspace is made with `--model`
       OPENCODE_PASSWORD: !reset null
       OPENCODE_CONFIG: !reset null
       AGENT_SSH_KEYS: ${AGENT_SSH_KEYS:?use server/scripts/agent.sh}   # public keys only
