@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **fix: `agent claude --model` in a project's folder, or with its name, now gives the workspace the models (2027-01-01).** It was
+  dropped on the way: only `agent claude --model up` worked.
 - **server: `agent claude phone <project>` lets the owner start a workspace's Claude sessions from the phone (2027-01-01; not deployed, not tried
   signed in).** Remote Control runs in the workspace, so the desktop can be off. The owner signs in once. It starts again after a
   network outage and with the workspace, until `off`. An existing workspace needs `claude build`, `remove`, `up` first.

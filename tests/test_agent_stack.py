@@ -615,6 +615,11 @@ class Open(AgentScript):
         self.opened(folder=True, down="ssh://node3", error="'docker' is not recognized")   # node3 today: nothing to miss there
         self.assertNotIn("no answer", self.out)
 
+    def test_the_model_is_asked_for_by_name_or_folder_too(self):
+        for args, folder in ((("claude", "--model"), True), (("claude", "--model", "lfcbot", self.REPO), False)):
+            self.assertEqual(self.opened(*args, folder=folder, pub="mine")[:2], (0, ["claude-lfcbot"]), self.err)
+            self.assertTrue(next(l for l in self.log if l.startswith("ENV")).endswith(" model=deskkey"), self.log)
+
     def test_it_says_what_stays_behind(self):
         self.git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "two", cwd="work")
         open(os.path.join(self.d, "work", "new.txt"), "w").close()
