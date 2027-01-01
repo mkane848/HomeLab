@@ -5,6 +5,13 @@ FROM attempt:1
 USER root
 # A new named volume takes its owner from the image's folder, so these must exist and belong to the user.
 RUN mkdir -p /state /etc/agent && chown attempt:attempt /state
+# Python projects: uv, and the Python it uses. Debian's own is 3.11. uv checks its download against the list it ships with.
+# Packages come from PyPI through the proxy and stay in /cache; that is another volume than /work, so they are copied.
+ARG UV_VERSION=0.11.32
+RUN pip install --no-cache-dir --break-system-packages uv==${UV_VERSION}
+ENV UV_PYTHON_INSTALL_DIR=/opt/python UV_CACHE_DIR=/cache/uv UV_LINK_MODE=copy
+RUN UV_CACHE_DIR=/tmp/uv uv python install --no-bin 3.12 && rm -rf /tmp/uv
+ENV UV_PYTHON_DOWNLOADS=never
 COPY --chmod=0644 opencode.jsonc /etc/agent/opencode.jsonc
 COPY --chmod=0755 --from=read-budget . /etc/agent/read-budget
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/agent-entrypoint

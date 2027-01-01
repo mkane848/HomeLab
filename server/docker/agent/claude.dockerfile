@@ -14,6 +14,7 @@ COPY sshd_config /etc/ssh/sshd_config
 # Each session starts by saying whether the checkout is behind main.
 RUN mkdir -p /etc/claude-code
 COPY --chmod=0644 managed-settings.json /etc/claude-code/managed-settings.json
+COPY --chmod=0755 agent-model.sh /usr/local/bin/agent-model
 COPY claude-workspace.sh /usr/local/bin/claude-workspace
 USER attempt
 CMD ["claude-workspace"]

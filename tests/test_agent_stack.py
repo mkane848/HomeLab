@@ -36,11 +36,13 @@ case "$1 $2" in
     AGENT_ATTACH=other sleep 30 >/dev/null 2>&1 & echo "OTHER $!" >> "$STUB_LOG"
     [ -z "$STUB_DROP" ] || kill -$STUB_DROP $PPID ;;
   "exec -i") shift 3; exec "$@" ;;
-  "run --rm") echo "KEY $(paste -sd,)" >> "$STUB_LOG"; [ -z "$STUB_OLD" ] ;;
+  "run --rm")
+    [[ "$*" != *"entrypoint tar"* ]] || { echo "TAR $(tar -tf - | sort | paste -sd,)" >> "$STUB_LOG"; exit; }
+    echo "KEY $(paste -sd,)" >> "$STUB_LOG"; [ -z "$STUB_OLD" ] ;;
   "exec agent-lfcbot"|"exec claude-lfcbot")
     [ "$3" != agent-behind ] || { echo "OCI runtime error"; echo "This checkout is behind."; exit; }
     shift 2; exec "$@" ;;
-  "compose -f") echo "ENV key=$LLAMACPP_API_KEY pw=${#OPENCODE_PASSWORD} ssh=$AGENT_SSH_KEYS engines=$ENGINE_SERVER,$ENGINE_NODE3 limits=$AGENT_CPUS,$AGENT_MEMORY" >> "$STUB_LOG" ;;
+  "compose -f") echo "ENV key=$LLAMACPP_API_KEY pw=${#OPENCODE_PASSWORD} ssh=$AGENT_SSH_KEYS engines=$ENGINE_SERVER,$ENGINE_NODE3 limits=$AGENT_CPUS,$AGENT_MEMORY model=$AGENT_MODEL_KEY" >> "$STUB_LOG" ;;
 esac
 '''
 
@@ -125,14 +127,14 @@ class ClaudeCompose(unittest.TestCase):
                          {("volume", "work", "/work"), ("volume", "home", "/home/attempt"), ("volume", "cache", "/cache")})
         self.assertEqual(a["tmpfs"], ["/tmp:exec,size=2g"])
         env, old = a["environment"], was["environment"]
-        self.assertEqual(set(old) - set(env), {"LLAMACPP_API_KEY", "OPENCODE_PASSWORD", "OPENCODE_CONFIG"})
+        self.assertEqual(set(old) - set(env), {"OPENCODE_PASSWORD", "OPENCODE_CONFIG"})
+        self.assertEqual((old["LLAMACPP_API_KEY"], env["LLAMACPP_API_KEY"]), ("k", ""))   # its own variable, empty unless asked for
         self.assertEqual(set(env) - set(old), {"AGENT_SSH_KEYS", "DISABLE_AUTOUPDATER"})
         own = {"build", "container_name", "environment", "healthcheck", "image", "tmpfs", "volumes"}
         self.assertEqual({k: v for k, v in a.items() if k not in own}, {k: v for k, v in was.items() if k not in own})
         self.assertEqual((p["image"], p["build"]["dockerfile_inline"].split("\n")[:2]),
                          ("claude-proxy:1", ["FROM agent-proxy:1", "COPY --chmod=0644 squid-claude.conf /etc/squid/squid.conf"]))
-        self.assertNotIn("extra_hosts", p)
-        own = {"build", "container_name", "extra_hosts", "image"}
+        own = {"build", "container_name", "image"}
         self.assertEqual({k: v for k, v in p.items() if k not in own},
                          {k: v for k, v in base["services"]["proxy"].items() if k not in own})
         self.assertEqual(c["networks"]["agent-net"]["driver_opts"], base["networks"]["agent-net"]["driver_opts"])
@@ -143,8 +145,10 @@ class Files(unittest.TestCase):
     def test_claude_allowlist(self):
         lines = [l for l in read("server", "docker", "agent", "squid-claude.conf").splitlines() if l and not l.startswith("#")]
         self.assertEqual([l for l in lines if l.startswith(("acl", "http_access"))],
-                         ["acl web dstdomain github.com registry.npmjs.org nodejs.org api.anthropic.com claude.ai platform.claude.com downloads.claude.ai",
-                          "acl tls port 443", "acl CONNECT method CONNECT", "http_access allow CONNECT web tls", "http_access deny all"])
+                         ["acl web dstdomain github.com registry.npmjs.org nodejs.org pypi.org files.pythonhosted.org api.anthropic.com claude.ai platform.claude.com downloads.claude.ai",
+                          "acl tls port 443", "acl CONNECT method CONNECT", "acl engine dstdomain engine-server engine-node3", "acl engine_port port 8090",
+                          "acl engine_api urlpath_regex ^/v1/", "http_access allow CONNECT web tls", "http_access deny CONNECT",
+                          "http_access allow engine engine_port engine_api", "http_access deny all"])
 
     def test_sshd_takes_keys_only_and_nothing_reaches_back(self):
         lines = read("server", "docker", "agent", "sshd_config").splitlines()
@@ -156,7 +160,7 @@ class Files(unittest.TestCase):
         self.assertEqual([l for l in lines if l.startswith("http_access")],
                          ["http_access allow CONNECT web tls", "http_access deny CONNECT",
                           "http_access allow engine engine_port engine_api", "http_access deny all"])
-        for want in ("acl web dstdomain github.com registry.npmjs.org nodejs.org", "acl tls port 443", "acl engine_port port 8090",
+        for want in ("acl web dstdomain github.com registry.npmjs.org nodejs.org pypi.org files.pythonhosted.org", "acl tls port 443", "acl engine_port port 8090",
                      "acl engine dstdomain engine-server engine-node3", "acl engine_api urlpath_regex ^/v1/"):
             self.assertIn(want, lines)
         self.assertEqual(sum(l.startswith("acl ") for l in lines), 6)
@@ -176,9 +180,18 @@ class Files(unittest.TestCase):
     def test_both_agents_are_told_when_the_checkout_is_behind(self):
         self.assertEqual(jsonc(read("server", "docker", "agent", "opencode.jsonc"))["instructions"], ["/state/checkout.md"])
         hook, = json.loads(read("server", "docker", "agent", "managed-settings.json"))["hooks"]["SessionStart"]
-        self.assertEqual(hook, {"matcher": "startup|resume", "hooks": [{"type": "command", "command": "/usr/local/bin/agent-behind", "timeout": 30}]})
+        self.assertEqual((hook["matcher"], [h["command"] for h in hook["hooks"]]), ("startup|resume", ["/usr/local/bin/agent-behind", "/usr/local/bin/agent-model"]))
         self.assertIn("COPY --chmod=0755 agent-behind.sh /usr/local/bin/agent-behind", read("server", "docker", "agent", "agent.dockerfile"))
         self.assertIn("COPY --chmod=0644 managed-settings.json /etc/claude-code/managed-settings.json", read("server", "docker", "agent", "claude.dockerfile"))
+
+    def test_a_session_hears_of_the_model_only_if_it_has_one(self):
+        self.assertIn("COPY --chmod=0755 agent-model.sh /usr/local/bin/agent-model", read("server", "docker", "agent", "claude.dockerfile"))
+        say = lambda key: subprocess.run(["bash", os.path.join(AGENT, "agent-model.sh")], env={"LLAMACPP_API_KEY": key}, capture_output=True, text=True, check=True).stdout
+        self.assertEqual(say(""), "")
+        told, server = say("sekret"), jsonc(read("server", "docker", "agent", "opencode.jsonc"))
+        self.assertNotIn("sekret", told)
+        for want in (server["model"].split("/")[1], server["providers"]["llamacpp-server"]["settings"]["baseURL"]):   # what OpenCode uses
+            self.assertIn(want, told)
 
     def test_the_image_holds_the_settings(self):
         lines = read("server", "docker", "agent", "agent.dockerfile").splitlines()
@@ -234,7 +247,7 @@ class Entrypoint(unittest.TestCase):
                 f.write("#!/bin/bash\n" + body + "\n")
             os.chmod(f.name, 0o755)
         env = {"HOME": self.d, "PATH": self.d + ":" + os.environ["PATH"], "HTTPS_PROXY": "http://proxy:3128", "no_proxy": "localhost",
-               "GIT_AUTHOR_NAME": "claude-t", "AGENT_SSH_KEYS": "key one\nkey two", "OTHER": "x"}
+               "GIT_AUTHOR_NAME": "claude-t", "UV_CACHE_DIR": "/cache/uv", "LLAMACPP_API_KEY": "k", "AGENT_SSH_KEYS": "key one\nkey two", "OTHER": "x"}
         seen = []
         for _ in range(2):
             subprocess.run(["bash", os.path.join(AGENT, "claude-workspace.sh")], env=env, check=True)
@@ -242,7 +255,8 @@ class Entrypoint(unittest.TestCase):
         self.assertEqual(seen[0], seen[1])
         self.assertEqual(read(self.d, ".ssh", "authorized_keys"), "key one\nkey two\n")
         self.assertEqual({l.split("=")[0] for l in read(self.d, ".ssh", "environment").splitlines()},
-                         {"PATH", "HTTPS_PROXY", "no_proxy", "GIT_AUTHOR_NAME"})
+                         {"PATH", "HTTPS_PROXY", "no_proxy", "GIT_AUTHOR_NAME", "UV_CACHE_DIR", "LLAMACPP_API_KEY"})
+        self.assertEqual(os.stat(self.d + "/.ssh/environment").st_mode & 0o777, 0o600)
 
     def test_a_later_start_keeps_the_work(self):
         self.start()
@@ -389,7 +403,7 @@ class Script(AgentScript):
     def test_up_passes_the_key_through_the_environment_only(self):
         rc, _, log = self.run_agent(*self.UP)
         self.assertEqual(rc, 0)
-        self.assertIn("ENV key=sekret pw=48 ssh= engines=host-gateway,127.0.0.1 limits=2,4g", log)
+        self.assertIn("ENV key=sekret pw=48 ssh= engines=host-gateway,127.0.0.1 limits=2,4g model=", log)
         self.assertFalse([l for l in log if "sekret" in l and not l.startswith("ENV ")])
 
     def test_one_agent_at_a_time(self):
@@ -432,7 +446,7 @@ class Script(AgentScript):
 
     def test_claude_up_gets_ssh_keys_and_no_engine_key(self):
         rc, _, log = self.run_agent("claude", *self.UP, keys="ssh-ed25519 AAAA me")
-        self.assertEqual((rc, [l for l in log if l.startswith("ENV")]), (0, ["ENV key=unused pw=48 ssh=ssh-ed25519 AAAA me engines=unused,unused limits=2,4g"]))
+        self.assertEqual((rc, [l for l in log if l.startswith("ENV")]), (0, ["ENV key=unused pw=48 ssh=ssh-ed25519 AAAA me engines=127.0.0.1,127.0.0.1 limits=2,4g model="]))
         self.assertRegex(next(l for l in log if l.startswith("compose")), r"docker-compose\.yml -f \S+docker-compose\.claude\.yml up --no-start --no-build$")
         self.assertIn("claude-lfcbot_agent-net", next(l for l in log if l.startswith("network inspect")))
         self.assertIn("start claude-lfcbot-proxy claude-lfcbot", log)
@@ -445,6 +459,18 @@ class Script(AgentScript):
             rc, err, log = self.run_agent(*args, running=running, keys="k")
             self.assertEqual((rc, [l for l in log if l.startswith(("compose", "start"))]), (1, []))
             self.assertIn(running + " is running", err)
+
+    def test_claude_gets_the_models_only_when_asked(self):
+        none, some = "ENV key=unused pw=48 ssh=k engines=127.0.0.1,127.0.0.1 limits=2,4g model=", "ENV key=sekret pw=48 ssh=k engines=host-gateway,127.0.0.1 limits=2,4g model=sekret"
+        with mock.patch.dict(os.environ, AGENT_MODEL_KEY="left over"):
+            for args, want in (((), none), (("--model",), some)):
+                rc, err, log = self.run_agent("claude", *args, *self.UP, keys="k")
+                self.assertEqual((rc, [l for l in log if l.startswith("ENV")]), (0, [want]), err)
+                self.assertFalse([l for l in log if "sekret" in l and not l.startswith("ENV ")])
+        for has, want in (("LLAMACPP_API_KEY=", 1), ("LLAMACPP_API_KEY=x", 0)):   # one that was made before
+            rc, err, log = self.run_agent("claude", "--model", *self.UP, exists="1", found=f"server [A=b {has} C=d]")
+            self.assertEqual((rc, bool([l for l in log if l.startswith("start")])), (want, not want), err)
+        self.assertEqual(self.run_agent("--model", *self.UP)[::2], (1, []))
 
     def test_claude_commands_touch_only_the_claude_containers(self):
         self.assertEqual(self.run_agent("claude", "stop", "lfcbot")[2], ["stop claude-lfcbot claude-lfcbot-proxy"])
@@ -462,11 +488,11 @@ class Script(AgentScript):
         rc, err, log = self.run_agent("--on", "server", *self.UP, me="desktop")
         self.assertEqual((rc, self.hosts), (0, {"ssh://server"}))
         # The server's engine is on that Docker's own host. node3 has no address here, so it is left out, and said.
-        self.assertIn("ENV key=deskkey pw=48 ssh= engines=host-gateway,127.0.0.1 limits=2,4g", log)
+        self.assertIn("ENV key=deskkey pw=48 ssh= engines=host-gateway,127.0.0.1 limits=2,4g model=", log)
         self.assertIn("no address for node3", err)
         rc, _, log = self.run_agent(*self.UP, me="desktop")
         self.assertEqual((rc, self.hosts), (0, {"local"}))
-        self.assertIn("ENV key=deskkey pw=48 ssh= engines=192.0.2.1,127.0.0.1 limits=4,6g", log)
+        self.assertIn("ENV key=deskkey pw=48 ssh= engines=192.0.2.1,127.0.0.1 limits=4,6g model=", log)
         for bad in (("--on",), ("--on", "", "status"), ("--on", "server desktop", "status"), ("--on", "elsewhere", "status")):
             self.assertEqual(self.run_agent(*bad)[::2], (1, []))
 
@@ -624,6 +650,20 @@ class Open(AgentScript):
         rc, screens, _ = self.opened(*args, typed="\n", github="403")
         self.assertEqual((rc, screens, [l for l in self.log if l.startswith("start")]), (1, [], []))
         self.assertIn("rm -f agent-x agent-x-proxy", self.log)
+
+    def test_copy_takes_a_folder_in_and_never_a_secret(self):
+        for path in ("data/snap/a.pdf", "data/app.db", "data/.env", "data/.env.local", "data/x.env", "data/.git/config"):
+            os.makedirs(os.path.dirname(os.path.join(self.d, "work", path)), exist_ok=True)
+            open(os.path.join(self.d, "work", path), "w").close()
+        found = f"server false {self.REPO}"
+        self.assertEqual(self.opened("claude", "copy", "lfcbot", "data/", folder=True, found=found)[0], 0, self.err)
+        self.assertIn("TAR data/,data/app.db,data/snap/,data/snap/a.pdf", self.log)
+        self.assertRegex(next(l for l in self.log if l.startswith("run")), r"^run --rm -i --network none --read-only --volumes-from claude-lfcbot --entrypoint tar .* -C /work --skip-old-files -xf -$")
+        open(os.path.join(self.d, "work", "a\\b"), "w").close()   # as Windows writes a path
+        for bad in ("", ".", "./", "..", "../work", "a\\b", "data/../data", self.d + "/work/data", "C:\\data", ".git", "none"):
+            self.assertEqual(self.opened("copy", "lfcbot", bad, folder=True, found=found)[0], 1, bad)
+            self.assertFalse([l for l in self.log if l.startswith(("run", "TAR"))], bad)
+        self.assertEqual(self.opened("copy", "lfcbot", "data", folder=True)[0], 1)   # no workspace
 
     def test_the_ssh_entry_for_the_claude_app(self):
         entry = "Host claude-lfcbot\n  User attempt\n  ProxyCommand {}docker exec -i claude-lfcbot /usr/sbin/sshd -i\n  ConnectTimeout 120\n"

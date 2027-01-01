@@ -1,7 +1,10 @@
 {
   "hooks": {
     "SessionStart": [
-      { "matcher": "startup|resume", "hooks": [{ "type": "command", "command": "/usr/local/bin/agent-behind", "timeout": 30 }] }
+      { "matcher": "startup|resume", "hooks": [
+        { "type": "command", "command": "/usr/local/bin/agent-behind", "timeout": 30 },
+        { "type": "command", "command": "/usr/local/bin/agent-model", "timeout": 5 }
+      ] }
     ]
   }
 }
