@@ -1,7 +1,7 @@
 """
 title: Meals (recipes, meal plan, shopping)
 author: household assistant (docs/household/meals-agent.md)
-version: 0.1.2
+version: 0.1.3
 description: What can we make with what is in the house, the week's meal plan, the shopping for it per store, when we last had a dish, and adding a recipe. Recipes, stock, the plan and the list all live in Grocy.
 """
 # The Meals Homie (docs/homies.md, docs/household/meals-agent.md). One tool file, as Open WebUI loads it; it shares
@@ -297,8 +297,10 @@ class Tools:
             # Line by line: with two stores shown and one OK, the first store's writes shorten the second's list.
             why = why_not_ok([head, *lines], __messages__) if confirm else ""
             if not confirm or why:
-                return (head + "\n" + "\n".join(lines) + "\nReady to add these to the shopping list. Nothing is "
-                        f"written until the user says OK. {why}").strip()
+                # Say what to do with it, as the house tool does: the model had answered a bare "OK" (2026-12-29).
+                return (head + "\n" + "\n".join(lines) + "\nReady to add these to the shopping list. Nothing written "
+                        f"yet. {why + ' ' if why else ''}Show the user this list as it is, every line, and ask if they "
+                        "want it added; call again with confirm=true only after they say OK.")
             for pid, (amount, _, used) in sorted(want.items()):
                 self._call("POST", "/stock/shoppinglist/add-product",
                            {"product_id": pid, "list_id": SHOPPING_LIST_ID, "product_amount": amount,

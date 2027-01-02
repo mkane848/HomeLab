@@ -242,7 +242,21 @@ class ShoppingFor(Base):
         self.assertIn("- 2 x Tortillas (for Fried rice)", out)       # sold anywhere
         for other in ("Rice", "Green onion", "Cheese"):                # Costco, Trader Joe's, already on the list
             self.assertNotIn(f"x {other} ", out)
-        self.assertIn("Nothing is written", out)
+        self.assertIn("Nothing written yet", out)
+        self.assertEqual(self.fake.writes(), [])
+
+    def test_the_model_is_told_to_show_the_list(self):
+        want = ("Show the user this list as it is, every line, and ask if they want it added; call again with "
+                "confirm=true only after they say OK.")
+        shown = run(self.t.shopping_for("Aldi"))
+        self.assertTrue(shown.endswith("Nothing written yet. " + want), shown)
+        for messages, why in ((chat(shown, "not yet"), "The user's last message is not an OK"),
+                              (said("ok, add what we need from Aldi"), "The user was not shown exactly this")):
+            with self.subTest(why=why):
+                out = run(self.t.shopping_for("Aldi", confirm=True, __messages__=messages))
+                self.assertIn("- 1 x Onion (for Fried rice)\n- 2 x Tortillas (for Fried rice)\n", out)
+                self.assertIn("Nothing written yet. " + why, out)
+                self.assertTrue(out.endswith(want), out)
         self.assertEqual(self.fake.writes(), [])
 
     def test_ok_adds_to_the_list_with_a_note(self):
