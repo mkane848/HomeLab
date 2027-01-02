@@ -72,6 +72,9 @@ read 2026-11-08):
    - Name it "Household", with base model `qwen3:8b`.
    - Paste the prompt file's text as the system prompt.
    - Under Tools, tick the Grocy tool.
+   - Under Capabilities, leave **off** the built-in tools, web search, code interpreter, terminal, memory and image
+     generation, as for Health and Meals: with them on, the model can save notes and events without asking. Later
+     pushes keep these settings as they are.
    - Under Advanced Params, set Function Calling to **Native**. Save.
 5. **Other users:** Admin Panel → Users → **+** for each adult. They pick "Household" from the model menu.
 6. **On the phone:** open the same address in Safari, then Share → Add to Home Screen.
@@ -157,6 +160,8 @@ no cloud model calls by default.
   function for all three Homies, created or updated, switched on, and attached to the model being pushed. So push all
   three. `--without-check --apply` takes it off one model; switching the function off in Admin Panel → Functions takes
   it off all of them. The API key must belong to an admin.
+- **Then the live check:** `python3 -I server/household/homies_live_check.py --agent household --save`. It **writes to the
+  real Grocy**: one product goes on the shopping list and comes off again. Without `--save` it only asks questions.
 - **One-time owner step:** an Open WebUI API key, in a file only the owner can read. The agent never sees it.
   1. If Settings → Account has no **API keys** section, turn it on first: Admin Panel → Settings → General →
      **Enable API Keys**.

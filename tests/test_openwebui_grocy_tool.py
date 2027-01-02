@@ -142,6 +142,14 @@ class FakeGrocy:
                     return self._send(200, {"created_object_id": new["id"]})
                 self._send(404, {"error_message": "no route"})
 
+            def do_DELETE(self):  # /objects/{entity}/{id}, 204, as in Grocy 4.7.1's grocy.openapi.json
+                if self._guard("DELETE"):
+                    return
+                _, _, entity, oid = self.path[len("/api"):].split("/")
+                fake.objects[entity] = [o for o in fake.objects[entity] if str(o["id"]) != oid]
+                self.send_response(204)
+                self.end_headers()
+
         self.server = HTTPServer(("127.0.0.1", 0), H)
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.url = f"http://127.0.0.1:{self.server.server_port}"

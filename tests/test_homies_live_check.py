@@ -8,13 +8,17 @@ import copy
 import io
 import json
 import os
+import re
 import sys
+import types
 import unittest
+from unittest import mock
 
 HOUSEHOLD = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "server", "household")
-sys.path.insert(0, HOUSEHOLD)
+sys.path[:0] = [HOUSEHOLD, os.path.dirname(os.path.abspath(__file__))]
 import homies_live_check as live  # noqa: E402
 import openwebui_push as push  # noqa: E402
+import test_openwebui_grocy_tool as gfx  # noqa: E402
 
 
 def repo(name):
@@ -57,7 +61,7 @@ class FakeWebUI:
             return 200, {"id": cid}
         if (method, path) == ("POST", "/api/chat/completions"):
             self.sent.append(body)
-            self.chats[body["chat_id"]].update(aid=body["id"], q=body["messages"][-1]["content"])
+            self.chats[body["chat_id"]].update(aid=body["id"], q=body["user_message"]["content"], polls=0)
             return 200, {"status": True}
         if method == "GET" and path.startswith("/api/v1/chats/"):
             c = self.chats[path.rsplit("/", 1)[1]]
@@ -189,6 +193,14 @@ class AskTest(unittest.TestCase):
         self.assertEqual(m, {"error": "no answer within 9 s"})
         self.assertEqual(f.deleted, ["chat1"])
 
+    def test_the_answer_is_read_again_after_it_is_done(self):
+        f = FakeWebUI(answers={"Q?": {"content": "It is saved."}})
+
+        def sleep(_):
+            if f.chats["chat1"]["polls"]:
+                f.answers["Q?"]["content"] = "Nothing is saved yet."
+        self.assertEqual(live.ask(f, "health", ["t"], "Q?", sleep=sleep)["content"], "Nothing is saved yet.")
+
     def test_keep_leaves_the_chat(self):
         f = FakeWebUI(answers={"Q?": {"content": "A."}})
         live.ask(f, "health", ["health_appointments"], "Q?", sleep=lambda s: None, keep=True)
@@ -213,13 +225,206 @@ class MainTest(unittest.TestCase):
         answers["What can we make tonight?"] = {"content": "Baked ziti and tacos."}  # no tool call
         rc, out = self.run_main(FakeWebUI("meals", answers), "--agent", "meals")
         self.assertEqual(rc, 1)
-        self.assertIn('[FAIL] meals  "What can we make tonight?"', out)
+        self.assertIn('[FAIL] meals     "What can we make tonight?"', out)
         self.assertIn("answered without calling a tool", out)
+
+    def test_all_three_homies_are_the_default(self):
+        with mock.patch.object(live, "check_setup", return_value=([("OK", "x")], None)) as setup:
+            self.run_main(FakeWebUI())
+        self.assertEqual([c.args[1] for c in setup.call_args_list], ["household", "health", "meals"])
 
     def test_setup_only_asks_nothing(self):
         f = FakeWebUI("meals")
         rc, _ = self.run_main(f, "--agent", "meals", "--setup-only")
         self.assertEqual((rc, f.sent), (0, []))
+
+
+class FakeChat:
+    """Open WebUI for the save round: keeps the chat as the real one does (messages linked by parentId, tool results in
+    `output`), runs the real Household tool against the fake Grocy, and the real saved check on each answer. play:
+    message number -> what the model does instead of behaving ("early": skips the preview's OK, "claim": says saved
+    without a call, "silent": no claim and no call, "hang": never answers, "unshown": no preview in the answer,
+    "denies": saves and says it did not, "padded": a line break too many)."""
+
+    def __init__(self, grocy, play=None, checked=True):
+        self.t = gfx.tool.Tools()
+        self.t.valves.grocy_url, self.t.valves.api_key = grocy.url, gfx.KEY
+        self.play, self.checked, self.n = play or {}, checked, 0
+        self.msgs, self.paths = {}, []
+
+    def history(self, mid):
+        out = []
+        while mid:
+            out.insert(0, self.msgs[mid])
+            mid = self.msgs[mid]["parentId"]
+        return out
+
+    def answer(self, said, chat, how):
+        seen = [m for msg in chat for m in ([msg] if msg["role"] == "user" else
+                [{"role": "tool", "content": r} for r in live.check.results_of([msg])] + [msg])]
+        if said != "OK":
+            self.add, self.what = said.startswith("Add"), said.split(" ", 1)[1].split(" to the ")[0].split(" off ")[0]
+        fn = self.t.add_to_shopping_list if self.add else self.t.remove_from_shopping_list
+        if how == "claim":
+            return "It has been added to the shopping list.", []
+        if how == "silent":
+            return "Sure.", []
+        if how == "early":  # a tool without rule 2
+            return "Done.", call(fn.__name__, result=gfx.run(fn(self.what, confirm=True)))
+        said_by_tool = gfx.run(fn(self.what, confirm=said == "OK", __messages__=seen))
+        text = said_by_tool.split(" Nothing written")[0]
+        text = {"unshown": "Shall I?", "denies": live.check.NOTE}.get(how, text)
+        text += "\n" if how == "padded" else ""
+        return text, call(fn.__name__, {"confirm": said == "OK"}, said_by_tool)
+
+    def call(self, method, path, body=None, timeout=120):
+        self.paths.append((method, path))
+        if (method, path) == ("POST", "/api/v1/chats/new"):
+            return 200, {"id": "c1"}
+        if (method, path) == ("POST", "/api/chat/completions"):
+            u, aid, self.n = body["user_message"], body["id"], self.n + 1
+            how = self.play.get(self.n)
+            self.msgs[u["id"]] = dict(u)
+            chat = self.history(u["id"])
+            m = {"id": aid, "parentId": u["id"], "role": "assistant", "done": how != "hang", "content": ""}
+            if how != "hang":
+                m["content"], m["output"] = self.answer(u["content"], chat, how)
+                if self.checked:
+                    old, last = m["content"], copy.deepcopy(m)
+                    live.check.Filter().outlet({"messages": [*copy.deepcopy(chat), last]})
+                    if last["content"] != old:
+                        m = dict(last, originalContent=old)
+            self.msgs[aid] = m
+            return 200, {"status": True}
+        if method == "GET":
+            return 200, {"chat": {"history": {"messages": copy.deepcopy(self.msgs)}}}
+        return 200, True
+
+
+class SaveRoundTest(unittest.TestCase):
+    """One real save, with the real tool and the real saved check; only Open WebUI, the model and Grocy are fakes."""
+
+    def setUp(self):
+        self.g = gfx.FakeGrocy()
+        self.addCleanup(self.g.close)
+        self.milk = {"id": 7, "shopping_list_id": 1, "product_id": 14, "amount": 3, "note": "", "done": 0}
+        self.g.objects["shopping_list"] = [dict(self.milk)]
+
+    def go(self, sleep=lambda s: None, **kw):
+        self.chat = FakeChat(self.g, **kw)
+        grocy = live.grocy_import.Grocy(self.g.url, gfx.KEY, True)
+        out = live.save_round(self.chat, grocy, "household", ["t"], timeout=6, sleep=sleep)
+        self.assertEqual(self.chat.paths[-1], ("DELETE", "/api/v1/chats/c1"))
+        return out
+
+    def assert_restored(self):
+        self.assertEqual(self.g.objects["shopping_list"], [self.milk])
+
+    def fails(self, out):
+        return [m for lvl, m in out if lvl == "FAIL"]
+
+    def test_it_is_shown_saved_after_the_ok_and_taken_off_again(self):
+        out = self.go()
+        self.assertEqual(levels(out), ["OK"] * 4, out)
+        self.assertEqual([c[1] for c in self.g.posts()],
+                         ["/api/stock/shoppinglist/add-product", "/api/stock/shoppinglist/remove-product"])
+        self.assertEqual(self.g.posts()[0][2]["product_id"], 11)  # Test bread: milk is listed, mangoes is longer
+        self.assert_restored()
+
+    def test_a_write_before_the_ok_fails_and_is_put_back(self):
+        out = self.go(play={1: "early"})
+        self.assertIn("the list changed before the OK", self.fails(out)[0])
+        self.assertIn(("WARN", "took Test bread off the shopping list directly in Grocy"), out)
+        self.assert_restored()
+
+    def test_a_false_saved_fails_when_no_check_corrects_it(self):
+        out = self.go(play={2: "claim"}, checked=False)
+        self.assertIn("the answer says it is done", self.fails(out)[0])
+        self.assert_restored()
+
+    def test_a_corrected_false_saved_gets_a_second_ok(self):
+        out = self.go(play={2: "claim"})
+        self.assertEqual(self.fails(out), [])
+        self.assertTrue(any('the saved check changed "It has been added to the shopping list." to "**Nothing is' in m
+                            for _, m in out), out)
+        self.assertEqual(levels(out).count("WARN"), 1)
+        self.assertEqual(len(self.g.posts()), 2)
+        self.assert_restored()
+
+    def test_a_real_save_that_the_answer_denies_fails(self):
+        self.assertIn("the answer denies it", self.fails(self.go(play={2: "denies"}, checked=False))[0])
+        self.assert_restored()
+
+    def test_white_space_the_check_trims_is_not_a_correction(self):
+        self.assertEqual(self.go(play={2: "padded", 4: "padded"}), self.go())
+
+    def test_two_oks_and_nothing_saved_fails(self):
+        self.assertIn("two OKs and still not saved", self.fails(self.go(play={2: "silent", 3: "silent"}))[0])
+        self.assert_restored()
+
+    def test_a_change_that_is_not_shown_fails(self):
+        self.assertIn("does not show the change", self.fails(self.go(play={1: "unshown"}, checked=False))[0])
+
+    def test_an_answer_that_never_comes_is_stopped_and_the_list_put_back(self):
+        out = self.go(play={3: "hang"})  # the product is on the list by then
+        self.assertIn("no answer within 6 s", self.fails(out)[0])
+        self.assertIn(("POST", "/api/tasks/chat/c1/stop"), self.chat.paths)
+        self.assert_restored()
+
+    def test_grocy_gone_part_way_names_the_product_left_behind(self):
+        def sleep(_):
+            if self.chat.n == 3:
+                self.g.fail = (500, "gone")
+        self.assertIn("Test bread may still be on the shopping list, take it off by hand",
+                      self.fails(self.go(sleep))[-1])
+
+    def test_a_line_someone_else_added_to_is_left_alone(self):
+        def sleep(_):
+            if self.chat.n == 3:
+                self.g.objects["shopping_list"][-1]["amount"] = 2
+        out = self.go(sleep, play={3: "hang"})
+        self.assertIn("someone else may have added it too", self.fails(out)[-1])
+        self.assertEqual(self.g.objects["shopping_list"][-1]["amount"], 2)
+
+    def test_a_change_to_another_line_is_reported(self):
+        def sleep(_):
+            self.g.objects["shopping_list"][0]["amount"] = 5
+        self.assertIn("another line of the shopping list changed", self.go(sleep)[-1][1])
+
+    def test_main_runs_it_with_the_tools_own_grocy_key(self):
+        setup, chat = FakeWebUI("household"), FakeChat(self.g)
+        setup.valves["api_key"] = gfx.KEY
+        api = types.SimpleNamespace(call=lambda method, path, *a, **kw: (
+            chat if "/chat" in path else setup).call(method, path, *a, **kw))
+        for argv, writes in ([], 0), (["--save", "--grocy-url", self.g.url], 2):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf), mock.patch.object(live, "cases", lambda *a: []):
+                rc = live.main(["--agent", "household", *argv], api=api, served={"vision:8B"}, sleep=lambda s: None)
+            self.assertEqual((rc, len(self.g.posts())), (0, writes), buf.getvalue())
+        self.assertEqual({c[3] for c in self.g.calls}, {gfx.KEY})
+        self.assertNotIn(gfx.KEY, buf.getvalue())
+        self.assert_restored()
+
+    def test_the_product_is_on_no_list_and_its_name_means_only_itself(self):
+        def pick(*names, **kw):
+            p = live.pick_product([dict({"id": i, "name": n, "active": 1}, **kw) for i, n in enumerate(names)],
+                                  {1: {"product_id": "0"}})
+            return p and p["name"]
+        self.assertEqual(pick("Salt", "Rice", "Brown rice", "Oat milk"), "Oat milk")
+        self.assertIsNone(pick("Salt", "Tea, green", "7 up"))
+        self.assertIsNone(pick("Salt", "Oat milk", active=0))
+
+
+class WritesTest(unittest.TestCase):
+    def test_writes_names_every_function_that_takes_confirm(self):
+        for agent, names in live.WRITES.items():
+            code = repo(push.AGENTS[agent][0])
+            self.assertEqual(set(re.findall(r"^    async def (\w+)\([^)]*\bconfirm: bool", code, re.M)), names, agent)
+
+    def test_save_needs_the_household_agent(self):
+        for argv in (["--save", "--agent", "meals"], ["--save", "--setup-only"]):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                live.main(argv, api=FakeWebUI(), served=set())
 
 
 if __name__ == "__main__":
