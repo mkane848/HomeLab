@@ -172,6 +172,7 @@ class RealTools(unittest.TestCase):
                     asked = asyncio.run(getattr(tools, name)(**args))
                     self.assertEqual(len(chk.previews([asked])), 1, asked)
                     note = shown(user("q"), answer("OK", asked))  # an OK to the note is one the tool takes
+                    self.assertNotRegex(note, r"Show (the user|this list)|confirm=true")  # words for the model only
                     chat = [user("q"), {"role": "assistant", "content": note}, user("OK")]
                     self.assertRegex(asyncio.run(getattr(tools, name)(**args, confirm=True, __messages__=chat)), chk.SAVED)
 
