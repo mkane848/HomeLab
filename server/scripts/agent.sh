@@ -105,15 +105,18 @@ public_repo() { [[ "$1" =~ ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$
 # The owner's GitHub token for one repo goes from the terminal into the workspace's volume: it is on no command line, in no
 # environment and in no file outside. A key that can push is taken only if GitHub makes everyone, the owner included, use a
 # pull request for the repo's main: GitHub's answers are read here, with the key itself. $1 is the container, $2 its repo.
+# On Windows curl is a Windows program and gets its options as they stand (MSYS_NO_PATHCONV), so never a path like /dev/null.
 github() { printf 'user = "x-access-token:%s"\n' "$token" | curl -sS -m 20 -K - "$@"; }
 take_key() {
-  local token refs main rules id may=read api="https://api.github.com/repos/${2#https://github.com/}"
+  local token refs main rules id answer may=read api="https://api.github.com/repos/${2#https://github.com/}"
   [ ! -t 0 ] || printf 'Paste the GitHub key for %s, then Enter (it stays hidden): ' "$2" >&2
-  IFS= read -rs token || true; token="${token//[$' \t\r']}"; echo >&2
-  [[ "$token" =~ ^github_pat_[A-Za-z0-9_]+$ ]] || die "not a fine-grained token (github_pat_...); nothing was saved"
+  IFS= read -rs token || true; token="${token//[[:space:][:cntrl:]]}"; echo >&2   # Ctrl+V alone arrives as a control character
+  [ -n "$token" ] || die "nothing was pasted. In this terminal pasting may be Ctrl+Shift+V or a right-click; nothing was saved"
+  [[ "$token" =~ ^github_pat_[A-Za-z0-9_]+$ ]] || die "what was pasted is not a whole fine-grained token (github_pat_...); nothing was saved"
   refs="$(github -f "$2.git/info/refs?service=git-upload-pack" | tr -d '\0')" || die "GitHub doesn't show $2 with that key; nothing was saved"
   main="$(grep -aom1 'symref=HEAD:refs/heads/[^ ]*' <<<"$refs")" || die "$2 has no default branch; nothing was saved"
-  case "$(github -o /dev/null -w '%{http_code}' "$2.git/info/refs?service=git-receive-pack")" in
+  answer="$(github -w ' %{http_code}' "$2.git/info/refs?service=git-receive-pack" | tr -d '\0')" || true
+  case "${answer##* }" in   # the status, after the page itself
     200) may=push ;;
     401|403|404) ;;
     *) die "GitHub didn't say whether that key can push; nothing was saved" ;;
@@ -187,7 +190,11 @@ case "${1:-}" in
       case "$s" in
         "0 healthy") echo "$kind-$2 is ready"; behind "$kind-$2"; exit 0 ;;
         "0 "*) sleep 2 ;;
-        *) "$D" logs --tail 5 "$kind-$2" >&2; "$D" stop "$kind-$2" "$kind-$2-proxy" >/dev/null; die "$kind-$2 failed to start; stopped" ;;
+        *)
+          log="$("$D" logs --tail 5 "$kind-$2" 2>&1)" || true; "$D" stop "$kind-$2" "$kind-$2-proxy" >/dev/null
+          [[ "$log" != *"could not read Username"* && "$log" != *"Authentication failed"* ]] ||
+            die "GitHub wants a working key for this repo first; stopped. Run 'agent $([ $kind = agent ] || echo "claude ")key $2', then this again"
+          echo "$log" >&2; die "$kind-$2 failed to start; stopped" ;;
       esac
     done
     die "$kind-$2 is still starting after 2 minutes (a large clone?): see docker logs $kind-$2" ;;

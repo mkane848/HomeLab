@@ -36,6 +36,18 @@ try {
     if ($bash) {
         $help = (agent --help 2>&1 | Out-String)
         Check "the real agent.sh runs" ($help -match 'agent\.sh status') "True"
+        # On Windows this curl is a Windows program: an option it can't take ends it before it connects (7: nothing answers there).
+        [IO.File]::WriteAllText((Join-Path $tmp "curl.sh"), @'
+export MSYS_NO_PATHCONV=1; token=x
+eval "$(grep '^github() ' "$1")"
+options="$(sed -nE 's/.*\$\(github (.*) "\$2\.git.*git-receive-pack.*/\1/p' "$1")"
+[ -n "$options" ] || exit 99
+eval "github $options http://127.0.0.1:1/" >/dev/null 2>&1; code=$?
+github -o /dev/null http://127.0.0.1:1/ >/dev/null 2>&1; echo "note: with -o /dev/null this curl exits $?"
+exit $code
+'@.Replace("`r`n", "`n"))
+        & $bash ((Join-Path $tmp "curl.sh") -replace '\\', '/') ($global:AgentScript -replace '\\', '/') | Out-Host
+        Check "curl takes the options that agent.sh checks a key with" $LASTEXITCODE "7"
         # A bash that comes first on PATH, as WSL's can, is not the one.
         $env:PATH = (Join-Path $tmp "project") + [IO.Path]::PathSeparator + $savedPath
         Set-Content (Join-Path $tmp "project/bash.exe") "not a program"

@@ -7,6 +7,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+- **desktop: `agent key` works from Windows (2027-01-02; not tried on the desktop).** It stopped with "curl: (43)": Git Bash's curl is a
+  Windows program and was given `/dev/null` as a path. An empty paste now says so and names Ctrl+Shift+V, and a workspace that
+  can't clone for want of a key says that instead of showing git's error.
 - **fix: `agent claude --model` in a project's folder, or with its name, now gives the workspace the models (2027-01-01).** It was
   dropped on the way: only `agent claude --model up` worked.
 - **server: `agent claude phone <project>` lets the owner start a workspace's Claude sessions from the phone (2027-01-01; not deployed, not tried
