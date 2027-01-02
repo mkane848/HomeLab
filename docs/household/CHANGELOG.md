@@ -10,16 +10,22 @@ The entries from 2026-11-07 to 2026-11-12 were moved here from the repo's change
 
 ## [Unreleased]
 
-- **fix: Meals' tool tells the model to show the shopping list (2027-01-01; not deployed, not tried with a real model).** Asked what
+- **fix: Meals' tool tells the model to show the shopping list (2027-01-01; deployed 2027-01-02).** Asked what
   to buy at Aldi, the model answered a plain "OK" with no list in 15 of 20 tries (2026-12-29, the saved check's entry below).
   - **What the code shows:** `shopping_for` returned the list and then only "Nothing is written until the user says OK": no
     word on what to do with the list. The house agent's tools end with "Show the user ... and ask". The prompt's date line
-    set it off (20 of 20 without it, the tool unchanged), but the date has to stay. That the missing words are why is likely, not proven.
+    set it off (20 of 20 without it, the tool unchanged), but the date has to stay. The test below
+    bears out that the missing words were why: between its two versions only this reply changed.
   - **Tool 0.1.3:** the reply ends "Show the user this list as it is, every line, and ask if they want it added; call again
     with confirm=true only after they say OK." When the OK is refused, too. What is written, and when, is unchanged.
-  - **Until it is deployed** the saved check adds the missing list under the "OK", with "Nothing is saved yet".
+  - **Tried with the real model (2027-01-02, 20 tries a case, 0.1.2 then 0.1.3):** `qwen3-vl:A3B`, temperature 0.8, the fake
+    Grocy, the saved check off. `shopping_plan` 5/20 -> 20/20 (one-sided Fisher exact p < 0.0001), `shopping` 13/20 -> 20/20
+    (p = 0.004). Nothing was written before an OK.
+  - **Live since 2027-01-02:** the live check gave 0 FAIL and 1 WARN (on the Aldi question Meals also called
+    `what_can_we_make`, which only reads), and Open WebUI logged no filter error. **Not seen live yet:** the list itself.
+    Grocy had nothing planned for the week, and Meals said so.
   - **Tests:** `test_openwebui_meals_tool.py` 29 (one new); `test_openwebui_saved_check.py` also checks that no tool's words to
-    the model reach the user in the check's note. Mutation-checked seven ways, each red. Measure it with `homies_eval.py --homie
+    the model reach the user in the check's note. Mutation-checked seven ways, each red. Measured with `homies_eval.py --homie
     meals --case shopping_plan --case shopping --no-check --temperature 0.8`, as the check hides the miss.
 - **tests: the Homies' live check can make one real save (2027-01-01; run once on the server the same day).** The saving rules were
   tested only against a fake Grocy: the live check asked read-only questions, and only of Health and Meals.
