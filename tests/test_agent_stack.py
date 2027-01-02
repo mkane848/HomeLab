@@ -430,10 +430,22 @@ class Script(AgentScript):
         self.assertIn("ENV key=sekret pw=48 ssh= engines=host-gateway,127.0.0.1 limits=2,4g model=", log)
         self.assertFalse([l for l in log if "sekret" in l and not l.startswith("ENV ")])
 
-    def test_one_agent_at_a_time(self):
-        rc, err, log = self.run_agent(*self.UP, running="agent-other")
-        self.assertEqual((rc, [l for l in log if l.startswith("compose")]), (1, []))
-        self.assertIn("agent-other is running", err)
+    def test_two_workspaces_at_once_on_the_server_and_one_elsewhere(self):
+        two = "agent-other\nclaude-lfcbot"
+        for running, on, may in (("claude-lfcbot", "server", True), (two, "server", False), (two + "\nagent-lfcbot", "server", False),
+                                 ("agent-lfcbot\nagent-other", "server", True),   # it runs already, so it doesn't count
+                                 ("", "node3", True), ("claude-lfcbot", "node3", False), ("claude-lfcbot", "desktop", False)):
+            rc, err, log = self.run_agent(*self.UP, "--on", on, running=running)
+            self.assertEqual((rc, len([l for l in log if l.startswith("compose")])), (0, 1) if may else (1, 0), (running, on, err))
+            if not may:
+                self.assertIn(running.splitlines()[0], err)
+                self.assertIn("at most %d at once" % (2 if on == "server" else 1), err)
+                self.assertFalse([l for l in log if l.startswith(("start", "stop"))])
+
+    def test_a_docker_that_does_not_say_what_runs_starts_nothing(self):
+        rc, err, log = self.run_agent(*self.UP, "--on", "node3", down="ssh://node3", error="error during connect")
+        self.assertEqual((rc, [l for l in log if l.startswith(("compose", "start"))]), (1, []))
+        self.assertIn("doesn't say what runs there", err)
 
     def test_an_existing_agent_is_started_not_recreated(self):
         rc, _, log = self.run_agent(*self.UP, exists="1")
@@ -486,11 +498,11 @@ class Script(AgentScript):
         self.assertEqual((rc, [l for l in log if l.startswith("compose")]), (1, []))
         self.assertIn("authorized_keys", err)
 
-    def test_claude_and_opencode_share_the_one_agent_limit(self):
-        for args, running in ((("claude", *self.UP), "agent-lfcbot"), (self.UP, "claude-lfcbot")):
+    def test_claude_and_opencode_share_the_limit(self):
+        for args, running in ((("claude", *self.UP), "agent-lfcbot\nagent-other"), (self.UP, "claude-lfcbot\nclaude-other")):
             rc, err, log = self.run_agent(*args, running=running, keys="k")
             self.assertEqual((rc, [l for l in log if l.startswith(("compose", "start"))]), (1, []))
-            self.assertIn(running + " is running", err)
+            self.assertIn("already running on server: " + running.replace("\n", " "), err)
 
     def test_claude_gets_the_models_only_when_asked(self):
         none, some = "ENV key=unused pw=48 ssh=k engines=127.0.0.1,127.0.0.1 limits=2,4g model=", "ENV key=sekret pw=48 ssh=k engines=host-gateway,127.0.0.1 limits=2,4g model=sekret"
@@ -643,7 +655,7 @@ class Open(AgentScript):
                               ((), {"folder": True, "found": other}, "is for https://github.com/Owner/lfcbot"), (("status", "--on"), {}, "--on takes"),
                               ((), {"folder": True, "image": "agent:1"}, "run 'agent build --on server' first"), (("claude",), {"folder": True, "image": "claude-agent:1"}, "run 'agent claude build --on server' first"),
                               ((), {"folder": True, "down": "ssh://server"}, "no answer from Docker on server"),
-                              (("lfcbot",), {"found": f"server false {self.REPO}", "exists": "1", "running": "claude-lfcbot"}, "claude-lfcbot is running on server")):
+                              (("lfcbot",), {"found": f"server false {self.REPO}", "exists": "1", "running": "claude-lfcbot\nagent-other"}, "already running on server: claude-lfcbot agent-other")):
             rc, screens, _ = self.opened(*args, **kw)
             self.assertEqual((rc, screens, [l for l in self.log if l.startswith(("compose", "start"))]), (1, [], []), self.err)
             self.assertIn(why, self.err)

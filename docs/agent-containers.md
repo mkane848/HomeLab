@@ -6,7 +6,7 @@ Written 2026-12-28, widened 2026-12-29. The owner's goals:
 2. OpenCode sessions started on the desktop can work in one;
 3. Claude coding sessions run in one instead of directly on the desktop.
 
-**Today:** one project (LFCbot) has an OpenCode and a Claude Code workspace on the server, one running at a time.
+**Today:** LFCbot has an OpenCode and a Claude Code workspace on the server, and a second project a Claude one. Two may run at once.
 [container-runs.md](container-runs.md) is the sibling design for *test-harness* runs. `/devcontainer` and `/sandbox`
 (`opencode/commands/`) run single commands in a container on the desktop, while the agent itself runs on Windows.
 
@@ -29,6 +29,7 @@ Written 2026-12-28, widened 2026-12-29. The owner's goals:
 | Gives way to | `qwen3.6`: 2 CPUs a workspace, low priority (tested below) | Games and video renders: the workspace stops | The owner's own use |
 | Memory to spare | About 16 GB beside `qwen3.6` (2026-11-06) | Tight when its own `qwen3.6` seat is loaded: that seat keeps about 15.6 GB of experts in system RAM (arithmetic, 32 layers of 0.488 GB) | WSL is capped at 12 GB, and the desktop has a crash history |
 | Order | 1 | 2 | 3: only what needs this machine, or when the others are busy |
+| At once | 2 workspaces, both kinds together (tested below) | 1 | 1 |
 
 Docker Desktop has no supported way to start before a Windows sign-in
 ([docker/roadmap#515](https://github.com/docker/roadmap/issues/515), open), so after a reboot only the server comes back
@@ -86,12 +87,36 @@ picks node3, and between them it is the owner's call. The worst fall was 4.4%, s
 - The two 2-CPU conditions overlap, so low priority is not shown to help. It costs nothing, so the plan uses it.
 - It does not say why October's loss was so much larger. The engine (Ollama then), the seat's settings and the load (`yes`,
   with no CPU limit) all differed. **October's rule still holds for work with no limit, and for the test harness.**
-- One project and one container. Two at once were not measured.
+- One project and one container. Two at once: next section.
 - The raw rows are still on the desktop, not in `tests/results/`.
 
 **The price is slower tests:** the suite takes 82 s on 2 CPUs against 29 s on 4, and 101 s against 34 s while the model
 generates (2 to 3 runs each). 4 CPUs also stayed inside 15%, just, so
 the limit can be raised for a session if the suite's time hurts more than the model's.
+
+### Two at once (2027-01-02)
+
+The same load and the same measure, with one and with two containers of 2 CPUs, `--cpu-shares 2` and 4 GB each. Three rounds in
+different orders, 9 readings per cell, none thrown out. The desktop sent the requests, because node3 didn't answer, so compare
+only within this table.
+
+| Containers | Decode at 3,000 tokens | Fall | Decode at 30,000 tokens | Fall |
+|---|---|---|---|---|
+| None | 74.4 (71.7 to 76.6) | | 70.1 (68.4 to 71.1) | |
+| One | 73.8 (70.4 to 75.9) | 0.8% | 67.5 (65.6 to 68.4) | 3.7% |
+| **Two** | 69.7 (67.3 to 74.6) | **6.3%** | 64.6 (62.3 to 68.6) | **7.8%** |
+
+The rule was fixed before the run: a fall of 15% or less gives the server two, more than 40% keeps it at one, and between them it
+is the owner's call. So **two may run on the server at once**. node3 and the desktop stay at one: a workspace there may use 6 GB,
+and Docker has 8 GB on node3 (planned) and 12 GB on the desktop.
+
+- **Memory:** at least 18.6 GB stayed available, and a container peaked at 370 MB of its 4 GB. Two that fill their limit would
+  use 8 GB.
+- **The two barely slowed each other:** a loop of the suite and `tsc` took 94 to 96 s beside the speed test, against 93 to 94 s
+  for one.
+- **Not covered:** heavier work than this suite, which used about 1.2 of its 2 CPUs on average; both workspaces asking the
+  model at once, when one waits for the other; and the household chat, which waits for a moment when neither is asking.
+- The raw rows are on the desktop, as the first test's are.
 
 ## The container
 
@@ -253,8 +278,9 @@ agent claude copy publicmenace data        # once, with the app closed
   sign-in ([Claude Code, "Development containers"](https://code.claude.com/docs/en/devcontainer)). Use it for the owner's
   own repos only.
 - **The app brings its connectors.** They go through the desktop, not the proxy, so the allowlist doesn't cover them.
-- **One agent at a time on a machine, OpenCode included,** until step 6. `up` refuses while the other runs, because two at once
-  were not measured. Stop one, then start the other. Each has its own checkout, so work moves between them as a branch.
+- **Two workspaces at once on the server, one on another machine, OpenCode's included.** `up` refuses the next one and names those
+  that run. A project's OpenCode and Claude workspaces can be the two: each has its own checkout, network and volumes, so work
+  moves between them as a branch.
 
 ## Which Claude sessions can move
 
@@ -322,11 +348,10 @@ owner's yes.
 | 3 | **node3 joins.** Virtualization on in its firmware, at the machine, then Docker Desktop with WSL 3.0.3 or later; then a watcher that stops its workspaces when a game or a render starts (`Get-RunningGame` in `run-window.ps1` detects games) | Goal 1 for node3 | owner: firmware and Docker; agent |
 | 4 | **Pushes and private repos:** `agent key <project>`. **Built 2026-12-30, not tried against GitHub** | Real work comes out; changing machine works | agent; the owner makes each key and LFCbot's rule |
 | 5 | **More Claude sessions**, PublicMenace first: Python, the local model, a data folder, and sessions started from the phone. **Built 2027-01-01, not tried on the machines** | Goal 3 | agent; the owner signs in once |
-| 6 | **Several at once.** Measure two workspaces beside `qwen3.6`, then lift the limit of one and pick a free machine automatically | Flexible use of the fleet | agent |
+| 6 | **Several at once.** Two on the server: **measured and built 2027-01-02**. Left: pick a free machine automatically | Flexible use of the fleet | agent |
 | 7 | **Video:** a design, once 1 to 5 are in use | | agent and owner |
 
-Step 3's install can happen at any time. For step 6, the 4-CPU row above (9 to 15%) is the nearest measurement to two
-workspaces of 2 CPUs each; it is one container, so it is a hint and not the answer.
+Step 3's install can happen at any time.
 
 ## Not checked yet
 
@@ -375,7 +400,7 @@ and changed nothing there. Still open:
 - **Sessions from the phone.** Tried with a stand-in for `claude` and a real tmux, and the real 2.1.358 without a sign-in, which
   says it needs one. The sign-in, the two questions and the phone's own list need the owner.
 - What an OpenCode server uses by itself, beside the tools. The test's container ran the tools only.
-- Two agents at once, and an agent beside the household chat.
+- Two agents that both use the server's model at once, and an agent beside the household chat.
 - **`agent.sh --on`, on the real machines.** Tried 2026-12-29 with a container without Docker standing in for the desktop, on
   real Docker over ssh: both builds, `up`, `attach` and a closed terminal, `stop`, `status`, the Claude workspace's ssh
   login, and a stand-in engine on each of two addresses.

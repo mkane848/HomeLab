@@ -19,8 +19,8 @@
 #   agent.sh ... --on <machine>       any of these on server, desktop or node3, through Docker over ssh. Without it: here
 #
 # Nothing here deletes a volume. The engine key comes from llamacpp-auth.sh and the OpenCode password is random; both
-# reach the container through the environment, never a command line. Only one agent runs on a machine
-# at a time: two were not measured. On the desktop: `agent` in PowerShell (desktop/scripts/agent.ps1), or Git Bash.
+# reach the container through the environment, never a command line. Two workspaces may run at once on the server and one on
+# another machine, both kinds together. On the desktop: `agent` in PowerShell (desktop/scripts/agent.ps1), or Git Bash.
 set -euo pipefail
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"; repo="$(cd "$here/../.." && pwd)"
 D="${DOCKER:-docker}"
@@ -40,8 +40,9 @@ while [ $# -gt 0 ]; do
 done
 set -- "${args[@]}"
 use "$on"
-# The server's limits are the ones of the 2026-12-28 test, which cost qwen3.6 2 to 4%. The others are not measured.
-if [ "$on" = server ]; then AGENT_CPUS=2 AGENT_MEMORY=4g; else AGENT_CPUS=4 AGENT_MEMORY=6g; fi
+# The server's limits, and two at once there, are the ones of the 2026-12-28 and 2027-01-02 tests: two busy ones cost
+# qwen3.6 6 to 8%. The others are not measured, and their Docker has too little memory for two at 6 GB.
+if [ "$on" = server ]; then AGENT_CPUS=2 AGENT_MEMORY=4g most=2; else AGENT_CPUS=4 AGENT_MEMORY=6g most=1; fi
 export AGENT_CPUS AGENT_MEMORY
 # A model engine's address for the proxy: this Docker's own host, or the machine's HostName in ~/.ssh/config.
 engine() {
@@ -151,8 +152,10 @@ case "${1:-}" in
   up)
     name "${2:-}"; [ $# -lt 3 ] || public_repo "$3"
     [ "$on" = server ] || wsl_is_safe || die "WSL on $on is $wsl; an agent needs 3.0.3 or later: run 'wsl --update' there"
-    other="$("$D" ps --filter label=homelab.agent --format '{{.Names}}' | grep -vx "$kind-$2" || true)"
-    [ -z "$other" ] || die "$other is running on $on; stop it first, or add --on <another machine> (one agent at a time on a machine)"
+    running="$("$D" ps --filter label=homelab.agent --format '{{.Names}}')" || die "Docker on $on doesn't say what runs there; not started"
+    mapfile -t others < <(grep -vx "$kind-$2" <<<"$running" | grep .)
+    [ ${#others[@]} -lt $most ] ||
+      die "already running on $on: ${others[*]} (at most $most at once there). Stop one first, or add --on <another machine>"
     if ! "$D" container inspect "$kind-$2" >/dev/null 2>&1; then
       [ -n "${3:-}" ] || die "$2 has no workspace on $on yet, so it needs its repo's address"
       "$D" image inspect "${kind/claude/claude-agent}:1" >/dev/null 2>&1 || die "$on has no image for it yet: run 'agent $([ $kind = agent ] || echo "claude ")build --on $on' first"
