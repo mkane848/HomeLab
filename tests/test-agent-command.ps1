@@ -15,7 +15,8 @@
 # opens the project it is run in) or a lost exit code. What agent.sh does then is in tests/test_agent_stack.py.
 #
 # What it does: loads the REAL opencode-profiles.ps1, as $PROFILE does, points `agent` at a stand-in script, and reads
-# back what that got. Then asks the real agent.sh for its help. No Docker and no network. Exit 1 on any failure.
+# back what that got. Then asks the real agent.sh for its help. No Docker. One keyless request to GitHub, skipped
+# with a note when GitHub can't be reached. Exit 1 on any failure.
 #
 # Usage:  .\tests\test-agent-command.ps1
 
@@ -44,10 +45,18 @@ options="$(sed -nE 's/.*\$\(github (.*) "\$2\.git.*git-receive-pack.*/\1/p' "$1"
 [ -n "$options" ] || exit 99
 eval "github $options http://127.0.0.1:1/" >/dev/null 2>&1; code=$?
 github -o /dev/null http://127.0.0.1:1/ >/dev/null 2>&1; echo "note: with -o /dev/null this curl exits $?"
-exit $code
+[ $code = 7 ] || exit $code
+# A real answer over HTTPS, without a key: what ends curl 8.8.0 on Windows is GitHub's certificate, not the option itself.
+echo "note: $(command -v curl), $(curl --version | head -n 1)"
+url='https://github.com/mkane848/HomeLab.git/info/refs?service=git-receive-pack'
+curl -sS -m 20 -w x "$url" >/dev/null 2>&1; echo "note: with -w this curl exits $?"
+answer="$(eval "curl -sS -m 20 $options \"\$url\"" | tr -d '\0')"
+[[ "$answer" =~ ^HTTP/[0-9.]+\ 401 ]] && exit 7
+curl -sS -m 20 https://github.com/robots.txt >/dev/null 2>&1 || { echo "note: GitHub can't be reached, so its answer was not checked"; exit 7; }
+echo "no status from GitHub: ${answer:0:80}"; exit 98
 '@.Replace("`r`n", "`n"))
         & $bash ((Join-Path $tmp "curl.sh") -replace '\\', '/') ($global:AgentScript -replace '\\', '/') | Out-Host
-        Check "curl takes the options that agent.sh checks a key with" $LASTEXITCODE "7"
+        Check "curl takes the options that agent.sh checks a key with, and gives GitHub's status" $LASTEXITCODE "7"
         # A bash that comes first on PATH, as WSL's can, is not the one.
         $env:PATH = (Join-Path $tmp "project") + [IO.Path]::PathSeparator + $savedPath
         Set-Content (Join-Path $tmp "project/bash.exe") "not a program"

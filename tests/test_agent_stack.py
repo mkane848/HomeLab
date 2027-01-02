@@ -52,10 +52,10 @@ esac
 CURL = '''#!/bin/bash
 echo "CURL $*" >> "$STUB_LOG"; read -r may rules skip <<<"$STUB_GITHUB"
 [ "$(cat)" = 'user = "x-access-token:github_pat_Good1"' ] || exit 22
-for a; do [[ "$a" != /* ]] || { echo "curl: (43) A libcurl function was given a bad argument" >&2; exit 43; }; done   # as on Windows
+for a; do [[ "$a" != /* && "$a" != -w* ]] || { echo "curl: (43) A libcurl function was given a bad argument" >&2; exit 43; }; done   # as on Windows
 case "${@: -1}" in
   *git-upload-pack) printf '0155abc HEAD\\0multi_ack symref=HEAD:refs/heads/trunk agent=x\\n' ;;
-  *git-receive-pack) [ "$may" = push ] && may=200; [ -z "$may" ] || printf '001f# service=git-receive-pack\\n0000\\0x $may %s' "$may" ;;
+  *git-receive-pack) [ "$may" = push ] && may=200; [ -z "$may" ] || printf 'HTTP/2 %s \\r\\ndate: x\\r\\n\\r\\n001f# service=git-receive-pack\\n0000\\0HTTP/2 200 ' "$may" ;;
   */rules/branches/trunk) for r in ${rules//,/ }; do echo "{\\"type\\": \\"$r\\", \\"ruleset_id\\": 7}"; done ;;
   */rulesets/7) echo "{\\"current_user_can_bypass\\": \\"$skip\\"}" ;;
 esac

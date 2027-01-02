@@ -105,7 +105,8 @@ public_repo() { [[ "$1" =~ ^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$
 # The owner's GitHub token for one repo goes from the terminal into the workspace's volume: it is on no command line, in no
 # environment and in no file outside. A key that can push is taken only if GitHub makes everyone, the owner included, use a
 # pull request for the repo's main: GitHub's answers are read here, with the key itself. $1 is the container, $2 its repo.
-# On Windows curl is a Windows program and gets its options as they stand (MSYS_NO_PATHCONV), so never a path like /dev/null.
+# On Windows curl is a Windows program: never give it a path like /dev/null (MSYS_NO_PATHCONV), and never -w. That also has
+# curl read the site's certificate, and curl 8.8.0 there stops with error 43 on one signed with ECDSA (docs/references.md).
 github() { printf 'user = "x-access-token:%s"\n' "$token" | curl -sS -m 20 -K - "$@"; }
 take_key() {
   local token refs main rules id answer may=read api="https://api.github.com/repos/${2#https://github.com/}"
@@ -115,8 +116,9 @@ take_key() {
   [[ "$token" =~ ^github_pat_[A-Za-z0-9_]+$ ]] || die "what was pasted is not a whole fine-grained token (github_pat_...); nothing was saved"
   refs="$(github -f "$2.git/info/refs?service=git-upload-pack" | tr -d '\0')" || die "GitHub doesn't show $2 with that key; nothing was saved"
   main="$(grep -aom1 'symref=HEAD:refs/heads/[^ ]*' <<<"$refs")" || die "$2 has no default branch; nothing was saved"
-  answer="$(github -w ' %{http_code}' "$2.git/info/refs?service=git-receive-pack" | tr -d '\0')" || true
-  case "${answer##* }" in   # the status, after the page itself
+  answer="$(github -i --suppress-connect-headers "$2.git/info/refs?service=git-receive-pack" | tr -d '\0')" || true
+  [[ "$answer" =~ ^HTTP/[0-9.]+\ ([0-9]{3}) ]] || true
+  case "${BASH_REMATCH[1]:-}" in
     200) may=push ;;
     401|403|404) ;;
     *) die "GitHub didn't say whether that key can push; nothing was saved" ;;
