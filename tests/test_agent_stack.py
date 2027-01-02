@@ -31,6 +31,7 @@ case "$1 $2" in
   "image inspect") [ -z "$STUB_NO_IMAGE" ] || [ "$3" != "$STUB_NO_IMAGE" ] ;;
   "network inspect") echo "$STUB_NET" ;;
   "inspect -f") echo "$STUB_STATE" ;;
+  "logs --tail") echo "$STUB_ERROR" >&2 ;;
   "exec -it")   # two terminals' clients, this one's and another's, and then maybe a dropped connection
     env "$4" sleep 30 >/dev/null 2>&1 & echo "MINE $!" >> "$STUB_LOG"
     AGENT_ATTACH=other sleep 30 >/dev/null 2>&1 & echo "OTHER $!" >> "$STUB_LOG"
@@ -51,9 +52,10 @@ esac
 CURL = '''#!/bin/bash
 echo "CURL $*" >> "$STUB_LOG"; read -r may rules skip <<<"$STUB_GITHUB"
 [ "$(cat)" = 'user = "x-access-token:github_pat_Good1"' ] || exit 22
+for a; do [[ "$a" != /* ]] || { echo "curl: (43) A libcurl function was given a bad argument" >&2; exit 43; }; done   # as on Windows
 case "${@: -1}" in
   *git-upload-pack) printf '0155abc HEAD\\0multi_ack symref=HEAD:refs/heads/trunk agent=x\\n' ;;
-  *git-receive-pack) [ "$may" = push ] && echo 200 || echo $may ;;
+  *git-receive-pack) [ "$may" = push ] && may=200; [ -z "$may" ] || printf '001f# service=git-receive-pack\\n0000\\0x $may %s' "$may" ;;
   */rules/branches/trunk) for r in ${rules//,/ }; do echo "{\\"type\\": \\"$r\\", \\"ruleset_id\\": 7}"; done ;;
   */rulesets/7) echo "{\\"current_user_can_bypass\\": \\"$skip\\"}" ;;
 esac
@@ -455,6 +457,14 @@ class Script(AgentScript):
         self.assertEqual((rc, log[-1]), (1, "stop agent-lfcbot agent-lfcbot-proxy"))
         self.assertIn("failed to start", err)
 
+    def test_a_workspace_without_a_working_key_says_so(self):
+        for said in ("fatal: could not read Username for 'https://github.com': terminal prompts disabled", "fatal: Authentication failed for 'https://github.com/o/r/'"):
+            for before, command in (((), "'agent key lfcbot'"), (("claude",), "'agent claude key lfcbot'")):
+                rc, err, log = self.run_agent(*before, *self.UP, state="1 starting", error=said, keys="k")
+                self.assertEqual((rc, log[-1].split()[0]), (1, "stop"))
+                self.assertIn(command, err)
+                self.assertNotIn("fatal", err)
+
     def test_a_terminal_that_goes_away_ends_only_its_own_opencode(self):
         # It quits, its terminal hangs up, or its window is closed and the script is killed outright, as on Windows.
         for drop, want in (("", 0), ("HUP", -1), ("KILL", -9)):
@@ -647,7 +657,7 @@ class Open(AgentScript):
         found = f"server true {self.REPO}"
         for kind, before in (("agent", ()), ("claude", ("claude",))):
             for github, may, said in ((f"push {self.RULES} never", "push", "can push branches to"), ("403", "read", "by hand")):
-                rc, _, hosts = self.opened(*before, "key", "lfcbot", found=found, typed="github_pat_Good1\r\n", github=github)
+                rc, _, hosts = self.opened(*before, "key", "lfcbot", found=found, typed="\x16github_pat_Good1\r\n", github=github)
                 self.assertEqual((rc, hosts), (0, ["local", "ssh://node3", "ssh://server"]), self.err)
                 self.assertIn(f"KEY github_pat_Good1,{may}", self.log)
                 self.assertIn(said, self.out)
@@ -660,10 +670,12 @@ class Open(AgentScript):
         for typed, github, why in ((good, "push deletion,non_fast_forward never", 'no "pull_request" rule'), (good, "push", "rule"),
                                    (good, f"push {self.RULES} always", "bypass list"), (good, f"push {self.RULES} exempt", "bypass list"),
                                    (good, f"push {self.RULES}", "bypass list"), (good, "500", "didn't say"),
-                                   ("github_pat_Bad\n", "403", "doesn't show"), ("ghp_classic\n", "403", "fine-grained"), ("", "403", "fine-grained")):
+                                   ("github_pat_Bad\n", "403", "doesn't show"), ("ghp_classic\n", "403", "fine-grained"), ("", "403", "Ctrl+Shift+V"), ("\x16\n", "403", "Ctrl+Shift+V"),
+                                   (good, "", "didn't say")):
             rc, _, _ = self.opened("key", "lfcbot", found=found, typed=typed, github=github)
             self.assertEqual((rc, [l for l in self.log if l.startswith(("run", "KEY"))]), (1, []), github)
             self.assertIn(why, self.err)
+            self.assertNotRegex(self.out + self.err, "pat_(Good1|Bad)|classic")
         self.assertEqual(self.opened("key", "lfcbot", typed=good, github="403")[0], 1)   # no workspace
         self.assertEqual(self.opened("key", "lfcbot", found=found, typed=good, github="403", old="1")[0], 1)
         self.assertIn("from before keys", self.err)
